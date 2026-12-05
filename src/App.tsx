@@ -94,7 +94,7 @@ import { Progress } from '@/components/ui/progress';
 import { Switch } from '@/components/ui/switch';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
-import Auth01, { type AuthSubmitPayload, type CampusRole } from '@/components/ui/auth-01';
+import Auth02, { type AuthSubmitPayload, type CampusRole } from '@/components/ui/auth-02';
 
 // Brand emblem (see components/brand.tsx)
 const KithFindLogo: React.FC<{ size?: number; light?: boolean }> = ({ size = 34, light = false }) => (
@@ -259,7 +259,7 @@ function AuthGateScreen({
         name: derivedName,
         email: isEmail ? cleanId : `${cleanId.toLowerCase()}@university.edu`,
         role: opts.role || 'Student',
-        department: opts.department || 'Computer Science & Eng.',
+        department: opts.department || 'Department not set',
         campusId: isEmail ? `KF-${Math.floor(10000 + Math.random() * 90000)}` : cleanId.toUpperCase(),
         isTestAccount: false,
         avatar: initials || 'CM',
@@ -274,17 +274,16 @@ function AuthGateScreen({
       name: p.mode === 'register' ? p.fullName : undefined,
       identifier: p.identifier,
       role: p.mode === 'register' ? p.role : undefined,
-      department: p.mode === 'register' ? p.department : undefined,
-      remember: p.mode === 'login' ? p.remember : true,
+      remember: p.remember,
     });
   };
 
   return (
-    <Auth01
+    <Auth02
       onSubmit={handleSubmit}
       onTestAccount={launchTestAccount}
-      onFreshAccount={() =>
-        launchFreshRealUser({ name: 'Campus Student', identifier: 'student.new@university.edu' })
+      onGuest={() =>
+        launchFreshRealUser({ name: 'Campus Guest', identifier: 'guest.visitor@university.edu' })
       }
     />
   );

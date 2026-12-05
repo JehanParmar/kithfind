@@ -48,7 +48,7 @@
 }
 
 @theme {
-  --font-serif: 'Fraunces', Georgia, 'Times New Roman', serif;
+  --font-serif: 'Playfair Display', Georgia, 'Times New Roman', serif;
 }
 
 @layer base {
@@ -78,4 +78,53 @@
 }
 ::-webkit-scrollbar-thumb:hover {
   background: #94A3B8;
+}
+
+/* ---- Authentication screens (scoped, does not affect the dashboard) ---- */
+.kf-auth {
+  --background: #f7f9f8;
+  --card: #ffffff;
+  --border: #d9e1dd;
+  --input: #d9e1dd;
+  --foreground: #172033;
+  --muted-foreground: #718078;
+  --primary: #123d32;
+  --ring: #123d32;
+  font-family: 'Manrope', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  color: #172033;
+}
+
+.kf-auth-grid {
+  background-image:
+    linear-gradient(to right, rgba(18, 61, 50, 0.07) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(18, 61, 50, 0.07) 1px, transparent 1px);
+  background-size: 32px 32px;
+  background-position: center top;
+  -webkit-mask-image: radial-gradient(ellipse at center, #000 35%, transparent 98%);
+  mask-image: radial-gradient(ellipse at center, #000 35%, transparent 98%);
+  animation: kf-grid-in 1.2s ease-out both;
+}
+
+.kf-auth-card {
+  box-shadow:
+    0 1px 2px rgba(18, 61, 50, 0.05),
+    0 18px 40px -18px rgba(18, 61, 50, 0.18);
+}
+
+@keyframes kf-grid-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes kf-pop {
+  0% { transform: scale(0.6); opacity: 0; }
+  60% { transform: scale(1.06); opacity: 1; }
+  100% { transform: scale(1); }
+}
+
+.kf-pop { animation: kf-pop 0.5s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .kf-auth-grid,
+  .kf-pop { animation: none; }
 }
