@@ -8,6 +8,7 @@ import * as React from "react";
 import { ArrowRight, Eye, EyeOff, Loader2, Sparkles, User } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { KithFindMark } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -59,27 +60,9 @@ export interface Auth01Props {
   onFreshAccount: () => void;
 }
 
-const BrandMark = ({ className }: { className?: string }) => {
-  return (
-    <svg
-      viewBox="0 0 48 48"
-      fill="none"
-      aria-hidden
-      className={className}
-    >
-      <rect width="48" height="48" rx="12" fill="currentColor" />
-      <circle cx="24" cy="22" r="10" stroke="var(--card)" strokeWidth="3.2" />
-      <circle cx="24" cy="22" r="3.5" fill="#477DBB" />
-      <path
-        d="M17 33L24 39.5L31 33"
-        stroke="var(--card)"
-        strokeWidth="3.2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-};
+const BrandMark = ({ className }: { className?: string }) => (
+  <KithFindMark size={40} className={className} />
+);
 
 // Password input with show/hide toggle, built on InputGroup.
 interface PasswordFieldProps extends Omit<
@@ -254,7 +237,7 @@ const Auth01 = ({ onSubmit, onTestAccount, onFreshAccount }: Auth01Props) => {
             data-slot="auth-header"
             className="flex flex-col items-center gap-4 border-b border-border px-6 pb-6 pt-8 sm:px-8"
           >
-            <BrandMark className={cn(ENTER, "size-9 text-primary")} />
+            <BrandMark className={cn(ENTER, "size-10")} />
             <div
               key={mode}
               className={cn(SWAP, "flex flex-col items-center gap-1 text-center")}

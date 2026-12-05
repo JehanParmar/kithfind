@@ -49,6 +49,9 @@ import {
   ZoomIn,
   Command,
   ShieldCheck,
+  PanelLeft,
+  BadgeCheck,
+  PackageCheck,
 } from 'lucide-react';
 import {
   CampusItem,
@@ -71,28 +74,27 @@ import {
   SEED_CONVERSATIONS,
   SEED_NOTIFICATIONS,
 } from './mockData';
+import { KithFindMark, KithFindWordmark } from '@/components/brand';
+import { cn } from '@/lib/utils';
+import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from 'recharts';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  ChartContainer,
+  ChartLegend,
+  ChartLegendContent,
+  ChartTooltip,
+  ChartTooltipContent,
+  type ChartConfig,
+} from '@/components/ui/chart';
+import { Progress } from '@/components/ui/progress';
 import Auth01, { type AuthSubmitPayload, type CampusRole } from '@/components/ui/auth-01';
 
-// Custom Geometric Brand Emblem for KithFind
+// Brand emblem (see components/brand.tsx)
 const KithFindLogo: React.FC<{ size?: number; light?: boolean }> = ({ size = 34, light = false }) => (
-  <svg width={size} height={size} viewBox="0 0 48 48" fill="none" aria-hidden="true">
-    <rect width="48" height="48" rx="12" fill={light ? '#FFFFFF' : '#123D32'} />
-    <circle
-      cx="24"
-      cy="22"
-      r="10"
-      stroke={light ? '#123D32' : '#FFFFFF'}
-      strokeWidth="3.2"
-    />
-    <circle cx="24" cy="22" r="3.5" fill="#477DBB" />
-    <path
-      d="M17 33L24 39.5L31 33"
-      stroke={light ? '#123D32' : '#FFFFFF'}
-      strokeWidth="3.2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
+  <KithFindMark size={size} tone={light ? 'light' : 'dark'} />
 );
 
 // Animated Counter Hook
@@ -125,6 +127,7 @@ type NavTab =
   | 'discover'
   | 'report'
   | 'activity'
+  | 'claims'
   | 'messages'
   | 'notifications'
   | 'profile'
@@ -303,6 +306,7 @@ function KithFindWorkspace({
   const [qrPassClaim, setQrPassClaim] = useState<OwnershipClaim | null>(null);
   const [commandOpen, setCommandOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [reportDefaultType, setReportDefaultType] = useState<ItemType>('lost');
   const [toast, setToast] = useState<string | null>(null);
 
@@ -427,7 +431,7 @@ function KithFindWorkspace({
         description: `Your verification details for "${claim.itemTitle}" are pending review.`,
         timestamp: 'Just now',
         read: false,
-        targetTab: 'activity',
+        targetTab: 'claims',
         itemImage: claim.itemImage,
       },
       ...prev,
@@ -450,183 +454,226 @@ function KithFindWorkspace({
     showToast(`Claim marked as ${status}`);
   };
 
-  const navItems: { id: NavTab; label: string; icon: React.ElementType; badge?: number }[] = [
-    { id: 'overview', label: 'Overview', icon: Home },
-    { id: 'lost', label: 'Lost Items', icon: Search },
-    { id: 'found', label: 'Found Items', icon: CheckCircle2 },
-    { id: 'discover', label: 'Discover', icon: Compass },
-    { id: 'report', label: 'Report an Item', icon: PlusCircle },
-    { id: 'activity', label: 'My Activity', icon: FileText },
-    { id: 'messages', label: 'Messages', icon: MessageSquare, badge: unreadMsgCount },
-    { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadNotifCount },
-    { id: 'profile', label: 'Profile', icon: User },
-    { id: 'help', label: 'Help & Support', icon: HelpCircle },
+  type NavDef = { id: NavTab; label: string; icon: React.ElementType; badge?: number };
+
+  const pendingClaims = claims.filter(
+    (c) => c.status === 'Pending Review' || c.status === 'Under Verification'
+  ).length;
+  const newMatchCount = matches.filter((m) => m.status === 'New').length;
+
+  const navGroups: { label: string; items: NavDef[] }[] = [
+    {
+      label: 'Workspace',
+      items: [
+        { id: 'overview', label: 'Home', icon: Home },
+        { id: 'lost', label: 'Lost Items', icon: Search },
+        { id: 'found', label: 'Found Items', icon: PackageCheck },
+        { id: 'discover', label: 'Discover & AI Matches', icon: Compass, badge: newMatchCount },
+      ],
+    },
+    {
+      label: 'Recovery',
+      items: [
+        { id: 'claims', label: 'Claims & Handovers', icon: BadgeCheck, badge: pendingClaims },
+        { id: 'activity', label: 'My Reports', icon: FileText },
+      ],
+    },
+    {
+      label: 'Community',
+      items: [
+        { id: 'messages', label: 'Messages', icon: MessageSquare, badge: unreadMsgCount },
+        { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadNotifCount },
+      ],
+    },
+    {
+      label: 'Account',
+      items: [
+        { id: 'profile', label: 'Profile', icon: User },
+        { id: 'help', label: 'Help & Support', icon: HelpCircle },
+      ],
+    },
   ];
+  const navItems = navGroups.flatMap((g) => g.items);
 
-  return (
-    <div className="min-h-screen bg-[#F7F9F8] text-slate-900 flex flex-col lg:flex-row">
-      {/* DESKTOP SIDEBAR */}
-      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-white border-r border-slate-200/80 z-30">
-        <div className="p-5 flex items-center justify-between border-b border-slate-100">
-          <button
-            onClick={() => {
-              setSelectedItem(null);
-              setActiveTab('overview');
-            }}
-            className="flex items-center gap-2.5 text-left cursor-pointer"
-          >
-            <KithFindLogo size={34} />
-            <div>
-              <span className="font-bold text-lg text-[#123D32] tracking-tight block leading-none">KithFind</span>
-              <span className="text-[11px] text-slate-400 font-medium">University Portal</span>
+  const zoneCounts = LOCATIONS.map((name) => ({
+    name,
+    count: items.filter((i) => i.location === name && i.status !== 'Recovered').length,
+  }))
+    .filter((z) => z.count > 0)
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 5);
+
+  const firstName = session.name.split(' ')[0];
+  const pageTitle = selectedItem
+    ? 'Item details'
+    : activeTab === 'overview'
+    ? `Welcome back, ${firstName}`
+    : activeTab === 'report'
+    ? 'Report an item'
+    : activeTab === 'admin'
+    ? 'Admin Console'
+    : navItems.find((n) => n.id === activeTab)?.label ?? 'KithFind';
+
+  const go = (tab: NavTab, after?: () => void) => {
+    setSelectedItem(null);
+    setActiveTab(tab);
+    after?.();
+  };
+
+  const toggleSidebar = () => {
+    if (window.matchMedia('(min-width: 1024px)').matches) setSidebarOpen((o) => !o);
+    else setMobileMenuOpen(true);
+  };
+
+  const openNotification = (notif: AppNotification) => {
+    setNotifications((prev) => prev.map((n) => (n.id === notif.id ? { ...n, read: true } : n)));
+    if (notif.targetItemId) {
+      const found = items.find((i) => i.id === notif.targetItemId);
+      if (found) {
+        setSelectedItem(found);
+        return;
+      }
+    }
+    const claimRelated =
+      notif.category === 'New Claim' ||
+      notif.category === 'Claim Approved' ||
+      notif.category === 'Claim Rejected' ||
+      notif.category === 'Item Recovered';
+    setSelectedItem(null);
+    setActiveTab(claimRelated ? 'claims' : (notif.targetTab as NavTab));
+  };
+
+  const renderSidebar = (after?: () => void) => (
+    <div className="flex h-full flex-col">
+      <div className="flex h-16 shrink-0 items-center border-b px-4">
+        <button
+          onClick={() => go('overview', after)}
+          className="flex cursor-pointer items-center gap-2.5 rounded-md text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/30"
+          aria-label="KithFind home"
+        >
+          <KithFindMark size={34} />
+          <KithFindWordmark subtitle="University lost & found" />
+        </button>
+      </div>
+
+      <div className="flex-1 overflow-y-auto px-3 py-4">
+        <Button className="w-full justify-start" onClick={() => go('report', after)}>
+          <PlusCircle /> Report an item
+        </Button>
+
+        <nav className="mt-5 space-y-5" aria-label="Primary">
+          {navGroups.map((group) => (
+            <div key={group.label}>
+              <p className="mb-1.5 px-3 text-xs font-medium text-muted-foreground">{group.label}</p>
+              <ul className="space-y-0.5">
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = activeTab === item.id && !selectedItem;
+                  return (
+                    <li key={item.id}>
+                      <button
+                        onClick={() => go(item.id, after)}
+                        aria-current={isActive ? 'page' : undefined}
+                        className={cn(
+                          'flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-3 py-2 text-sm outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/30',
+                          isActive
+                            ? 'bg-accent font-medium text-accent-foreground'
+                            : 'text-slate-600 hover:bg-accent/60 hover:text-foreground'
+                        )}
+                      >
+                        <span className="flex min-w-0 items-center gap-3">
+                          <Icon className={cn('size-4 shrink-0', isActive ? 'text-accent-foreground' : 'text-muted-foreground')} />
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        {item.badge ? (
+                          <span className="rounded-full bg-[#315D9B] px-1.5 py-0.5 text-[11px] font-semibold leading-none text-white">
+                            {item.badge}
+                          </span>
+                        ) : null}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
             </div>
-          </button>
-          <button
-            onClick={() => setCommandOpen(true)}
-            title="Quick Search (Cmd+K)"
-            className="p-1.5 rounded-lg border border-slate-200 text-slate-400 hover:text-slate-700 hover:bg-slate-50 transition cursor-pointer"
-          >
-            <Command className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        {/* Account Environment Pill */}
-        <div className="px-4 pt-3">
-          <div
-            className={`px-3 py-2 rounded-xl text-xs flex items-center justify-between ${
-              session.isTestAccount
-                ? 'bg-[#EDF3FA] text-[#315D9B] border border-[#315D9B]/20'
-                : 'bg-[#EAF3EF] text-[#123D32] border border-[#123D32]/15'
-            }`}
-          >
-            <span className="font-semibold truncate">
-              {session.isTestAccount ? 'QA Sandbox (32 Items)' : 'Live Clean Workspace'}
-            </span>
-            <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-white/80">
-              {session.isTestAccount ? 'TEST' : 'LIVE'}
-            </span>
-          </div>
-        </div>
-
-        {/* Navigation Links */}
-        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeTab === item.id && !selectedItem;
-            const isReport = item.id === 'report';
-            return (
-              <button
-                key={item.id}
-                onClick={() => {
-                  setSelectedItem(null);
-                  setActiveTab(item.id);
-                }}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition relative cursor-pointer ${
-                  isReport
-                    ? 'bg-[#123D32] text-white hover:bg-[#1C5948] shadow-xs my-2'
-                    : isActive
-                    ? 'text-[#123D32] font-semibold'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-                }`}
-              >
-                {isActive && !isReport && (
-                  <motion.div
-                    layoutId="sidebarActivePill"
-                    className="absolute inset-0 bg-[#EAF3EF] rounded-xl -z-10"
-                    transition={{ type: 'spring', stiffness: 380, damping: 32 }}
-                  />
-                )}
-                <span className="flex items-center gap-3">
-                  <Icon className={`w-4 h-4 ${isReport ? 'text-white' : isActive ? 'text-[#123D32]' : 'text-slate-400'}`} />
-                  <span>{item.label}</span>
-                </span>
-                {item.badge ? (
-                  <span
-                    className={`px-2 py-0.5 text-[11px] font-bold rounded-full ${
-                      isActive ? 'bg-[#123D32] text-white' : 'bg-[#315D9B] text-white'
-                    }`}
-                  >
-                    {item.badge}
-                  </span>
-                ) : null}
-              </button>
-            );
-          })}
+          ))}
         </nav>
 
-        {/* Admin Console & Sign Out */}
-        <div className="p-3 border-t border-slate-100 space-y-1">
-          <button
-            onClick={() => {
-              setSelectedItem(null);
-              setActiveTab('admin');
-            }}
-            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
-              activeTab === 'admin'
-                ? 'bg-[#315D9B] text-white'
-                : 'bg-slate-50 text-slate-700 hover:bg-[#EDF3FA] hover:text-[#315D9B]'
-            }`}
-          >
-            <span className="flex items-center gap-2.5">
-              <Shield className="w-4 h-4" />
-              <span>Admin Console</span>
-            </span>
-            <ChevronRight className="w-3.5 h-3.5 opacity-70" />
-          </button>
-
-          <button
-            onClick={onLogout}
-            className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-xs font-medium text-slate-500 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>Switch Account / Sign Out</span>
-          </button>
+        <div className="mt-6">
+          <p className="mb-1.5 px-3 text-xs font-medium text-muted-foreground">Campus hotspots</p>
+          {zoneCounts.length === 0 ? (
+            <p className="px-3 text-xs text-muted-foreground">Active listings by zone will show up here.</p>
+          ) : (
+            <ul className="space-y-0.5">
+              {zoneCounts.map((z) => (
+                <li key={z.name}>
+                  <button
+                    onClick={() => go('discover', after)}
+                    className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-3 py-1.5 text-sm text-slate-600 outline-none transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/30"
+                  >
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      <MapPin className="size-3.5 shrink-0 text-muted-foreground" />
+                      <span className="truncate">{z.name}</span>
+                    </span>
+                    <span className="text-xs tabular-nums text-muted-foreground">{z.count}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
-      </aside>
+      </div>
 
-      {/* MOBILE TOP BAR */}
-      <header className="lg:hidden sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-4 py-3 flex items-center justify-between">
+      <div className="shrink-0 space-y-2 border-t p-3">
         <button
-          onClick={() => {
-            setSelectedItem(null);
-            setActiveTab('overview');
-          }}
-          className="flex items-center gap-2 cursor-pointer"
+          onClick={() => go('admin', after)}
+          className={cn(
+            'flex w-full cursor-pointer items-center gap-2.5 rounded-md px-3 py-2 text-xs font-medium transition-colors',
+            activeTab === 'admin' && !selectedItem
+              ? 'bg-accent text-accent-foreground'
+              : 'text-slate-500 hover:bg-accent/60 hover:text-foreground'
+          )}
         >
-          <KithFindLogo size={30} />
-          <span className="font-bold text-base text-[#123D32]">KithFind</span>
+          <Shield className="size-3.5" /> Admin console
+          <span
+            className={cn(
+              'ml-auto rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase',
+              session.isTestAccount ? 'bg-[#EDF3FA] text-[#315D9B]' : 'bg-[#EAF3EF] text-[#123D32]'
+            )}
+          >
+            {session.isTestAccount ? 'Test' : 'Live'}
+          </span>
         </button>
 
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setCommandOpen(true)}
-            className="p-2 rounded-xl bg-slate-100 text-slate-600"
-            aria-label="Search"
-          >
-            <Search className="w-4 h-4" />
-          </button>
-          <button
-            onClick={() => {
-              setSelectedItem(null);
-              setActiveTab('notifications');
-            }}
-            className="p-2 rounded-xl bg-slate-100 text-slate-600 relative"
-            aria-label="Notifications"
-          >
-            <Bell className="w-4 h-4" />
-            {unreadNotifCount > 0 && (
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#315D9B]" />
-            )}
-          </button>
-          <button
-            onClick={() => setMobileMenuOpen(true)}
-            className="p-2 rounded-xl bg-[#EAF3EF] text-[#123D32]"
-            aria-label="Menu"
-          >
-            <Menu className="w-4 h-4" />
-          </button>
+        <div className="flex items-center gap-3 px-1.5 pt-1">
+          <Avatar className="size-9">
+            <AvatarFallback className="bg-primary text-xs font-semibold text-primary-foreground">
+              {session.avatar}
+            </AvatarFallback>
+          </Avatar>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-medium leading-tight">{session.name}</p>
+            <p className="truncate text-xs text-muted-foreground">{session.email}</p>
+          </div>
+          <Button variant="ghost" size="icon" className="size-8" onClick={onLogout} aria-label="Sign out" title="Sign out">
+            <LogOut />
+          </Button>
         </div>
-      </header>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen bg-background text-foreground">
+      {/* DESKTOP SIDEBAR */}
+      <aside
+        className={cn(
+          'fixed inset-y-0 left-0 z-30 hidden w-64 border-r bg-card transition-transform duration-200 lg:block',
+          sidebarOpen ? 'lg:translate-x-0' : 'lg:-translate-x-full'
+        )}
+      >
+        {renderSidebar()}
+      </aside>
 
       {/* MOBILE DRAWER */}
       <AnimatePresence>
@@ -639,73 +686,58 @@ function KithFindWorkspace({
             onClick={() => setMobileMenuOpen(false)}
           >
             <motion.div
-              initial={{ x: '100%' }}
+              initial={{ x: '-100%' }}
               animate={{ x: 0 }}
-              exit={{ x: '100%' }}
-              transition={{ type: 'spring', damping: 28, stiffness: 300 }}
-              className="absolute right-0 top-0 bottom-0 w-72 bg-white p-5 flex flex-col justify-between shadow-xl"
+              exit={{ x: '-100%' }}
+              transition={{ type: 'spring', damping: 30, stiffness: 320 }}
+              className="absolute inset-y-0 left-0 w-72 max-w-[85vw] bg-card shadow-xl"
               onClick={(e) => e.stopPropagation()}
             >
-              <div>
-                <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-                  <span className="font-bold text-[#123D32]">Navigation</span>
-                  <button onClick={() => setMobileMenuOpen(false)} className="p-1.5 rounded-lg hover:bg-slate-100">
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-                <div className="mt-4 space-y-1">
-                  {navItems.map((item) => {
-                    const Icon = item.icon;
-                    return (
-                      <button
-                        key={item.id}
-                        onClick={() => {
-                          setSelectedItem(null);
-                          setActiveTab(item.id);
-                          setMobileMenuOpen(false);
-                        }}
-                        className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 hover:bg-[#EAF3EF] hover:text-[#123D32]"
-                      >
-                        <span className="flex items-center gap-3">
-                          <Icon className="w-4 h-4" />
-                          {item.label}
-                        </span>
-                        {item.badge ? (
-                          <span className="px-2 py-0.5 text-[11px] font-bold rounded-full bg-[#315D9B] text-white">
-                            {item.badge}
-                          </span>
-                        ) : null}
-                      </button>
-                    );
-                  })}
-                  <button
-                    onClick={() => {
-                      setSelectedItem(null);
-                      setActiveTab('admin');
-                      setMobileMenuOpen(false);
-                    }}
-                    className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold text-[#315D9B] bg-[#EDF3FA] mt-2"
-                  >
-                    <Shield className="w-4 h-4" />
-                    Admin Console
-                  </button>
-                </div>
-              </div>
-
-              <button
-                onClick={onLogout}
-                className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                Switch Account / Sign Out
-              </button>
+              {renderSidebar(() => setMobileMenuOpen(false))}
             </motion.div>
           </motion.div>
         )}
       </AnimatePresence>
 
+      <div className={cn('min-w-0 transition-[padding] duration-200', sidebarOpen && 'lg:pl-64')}>
+        {/* HEADER */}
+        <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b bg-background/90 px-4 backdrop-blur sm:px-6">
+          <Button variant="ghost" size="icon" aria-label="Toggle navigation" onClick={toggleSidebar}>
+            <PanelLeft />
+          </Button>
+          <h1 className="truncate text-lg font-semibold">{pageTitle}</h1>
+          <div className="ml-auto flex items-center gap-1">
+            <Button variant="ghost" size="icon" aria-label="Search (Ctrl K)" title="Search (Ctrl/⌘ K)" onClick={() => setCommandOpen(true)}>
+              <Search />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="relative"
+              aria-label={`Notifications${unreadNotifCount ? `, ${unreadNotifCount} unread` : ''}`}
+              onClick={() => go('notifications')}
+            >
+              <Bell />
+              {unreadNotifCount > 0 && (
+                <span className="absolute right-2 top-2 size-2 rounded-full bg-[#315D9B] ring-2 ring-background" />
+              )}
+            </Button>
+            <button
+              onClick={() => go('profile')}
+              aria-label="Open profile"
+              className="ml-1 cursor-pointer rounded-full outline-none focus-visible:ring-[3px] focus-visible:ring-ring/30"
+            >
+              <Avatar className="size-8">
+                <AvatarFallback className="bg-primary text-xs font-semibold text-primary-foreground">
+                  {session.avatar}
+                </AvatarFallback>
+              </Avatar>
+            </button>
+          </div>
+        </header>
+
       {/* MAIN CONTENT AREA */}
-      <main className="flex-1 lg:pl-64 pb-24 lg:pb-12">
+      <main className="pb-24 lg:pb-12">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8">
           <AnimatePresence mode="wait">
             {selectedItem ? (
@@ -745,10 +777,12 @@ function KithFindWorkspace({
                     session={session}
                     items={items}
                     matches={matches}
-                    unreadNotifCount={unreadNotifCount}
+                    claims={claims}
+                    notifications={notifications}
                     onOpenReport={openReportWizard}
                     onSelectItem={setSelectedItem}
                     onNavigate={setActiveTab}
+                    onOpenNotification={openNotification}
                     onZoomImage={(url, title) => setLightboxImage({ url, title })}
                   />
                 )}
@@ -787,8 +821,10 @@ function KithFindWorkspace({
                   />
                 )}
 
-                {activeTab === 'activity' && (
+                {(activeTab === 'activity' || activeTab === 'claims') && (
                   <MyActivityView
+                    key={activeTab}
+                    initialTab={activeTab === 'claims' ? 'claims' : 'lost'}
                     items={items}
                     claims={claims}
                     onSelectItem={setSelectedItem}
@@ -848,19 +884,7 @@ function KithFindWorkspace({
                       setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
                       showToast('All notifications marked read');
                     }}
-                    onClickNotification={(notif) => {
-                      setNotifications((prev) =>
-                        prev.map((n) => (n.id === notif.id ? { ...n, read: true } : n))
-                      );
-                      if (notif.targetItemId) {
-                        const found = items.find((i) => i.id === notif.targetItemId);
-                        if (found) {
-                          setSelectedItem(found);
-                          return;
-                        }
-                      }
-                      setActiveTab(notif.targetTab as NavTab);
-                    }}
+                    onClickNotification={openNotification}
                   />
                 )}
 
@@ -903,6 +927,7 @@ function KithFindWorkspace({
           </AnimatePresence>
         </div>
       </main>
+      </div>
 
       {/* MOBILE BOTTOM NAVIGATION (5 DESTINATIONS) */}
       <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 px-2 py-1.5 flex items-center justify-around">
@@ -1062,23 +1087,81 @@ function KithFindWorkspace({
 /* ============================================================================
    3. OVERVIEW DASHBOARD
 ============================================================================ */
+const CLAIM_PROGRESS: Record<OwnershipClaim['status'], number> = {
+  'Pending Review': 20,
+  'Under Verification': 50,
+  Approved: 80,
+  'Successfully Recovered': 100,
+  Rejected: 0,
+};
+
+const NOTIF_ICON: Record<AppNotification['category'], React.ElementType> = {
+  'Potential Match': Sparkles,
+  'New Claim': ShieldCheck,
+  'Claim Approved': BadgeCheck,
+  'Claim Rejected': AlertTriangle,
+  'Item Recovered': PackageCheck,
+  'New Message': MessageSquare,
+  'Listing Update': FileText,
+};
+
+const overviewChartConfig = {
+  reported: { label: 'Reported', color: '#315D9B' },
+  recovered: { label: 'Recovered', color: '#123D32' },
+} satisfies ChartConfig;
+
+/** Daily report / recovery counts for the 14 days ending at the newest listing. */
+function buildDailySeries(items: CampusItem[], days = 14) {
+  const latest = items.reduce((max, i) => (i.date > max ? i.date : max), '');
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const anchor = new Date(`${latest || todayKey}T00:00:00Z`);
+  return Array.from({ length: days }, (_, idx) => {
+    const d = new Date(anchor.getTime() - (days - 1 - idx) * 86_400_000);
+    const key = d.toISOString().slice(0, 10);
+    const sameDay = items.filter((i) => i.date === key);
+    return {
+      day: d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }),
+      reported: sameDay.length,
+      recovered: sameDay.filter((i) => i.status === 'Recovered').length,
+    };
+  });
+}
+
+function claimBadgeClass(status: OwnershipClaim['status']) {
+  switch (status) {
+    case 'Approved':
+    case 'Successfully Recovered':
+      return 'border-transparent bg-emerald-100 text-emerald-800';
+    case 'Rejected':
+      return 'border-transparent bg-red-100 text-red-700';
+    case 'Under Verification':
+      return 'border-transparent bg-[#EDF3FA] text-[#315D9B]';
+    default:
+      return 'border-transparent bg-slate-100 text-slate-700';
+  }
+}
+
 function OverviewView({
   session,
   items,
   matches,
-  unreadNotifCount,
+  claims,
+  notifications,
   onOpenReport,
   onSelectItem,
   onNavigate,
+  onOpenNotification,
   onZoomImage,
 }: {
   session: UserSession;
   items: CampusItem[];
   matches: PotentialMatch[];
-  unreadNotifCount: number;
+  claims: OwnershipClaim[];
+  notifications: AppNotification[];
   onOpenReport: (type: ItemType) => void;
   onSelectItem: (item: CampusItem) => void;
   onNavigate: (tab: NavTab) => void;
+  onOpenNotification: (n: AppNotification) => void;
   onZoomImage: (url: string, title: string) => void;
 }) {
   const [query, setQuery] = useState('');
@@ -1091,327 +1174,444 @@ function OverviewView({
         (i) =>
           i.title.toLowerCase().includes(q) ||
           i.category.toLowerCase().includes(q) ||
-          i.location.toLowerCase().includes(q)
+          i.location.toLowerCase().includes(q) ||
+          i.refCode.toLowerCase().includes(q)
       )
       .slice(0, 5);
   }, [query, items]);
 
   const recoveredCount = items.filter((i) => i.status === 'Recovered').length;
-  const activeCount = items.filter((i) => i.status !== 'Recovered').length;
+  const activeItems = items.filter((i) => i.status !== 'Recovered');
+  const lostActive = activeItems.filter((i) => i.type === 'lost').length;
+  const foundActive = activeItems.filter((i) => i.type === 'found').length;
+  const openClaims = claims.filter((c) => c.status === 'Pending Review' || c.status === 'Under Verification');
+  const newMatches = matches.filter((m) => m.status === 'New').length;
+  const recoveryRate = items.length ? Math.round((recoveredCount / items.length) * 100) : 0;
+
+  const series = useMemo(() => buildDailySeries(items), [items]);
+  const chartHasData = series.some((p) => p.reported > 0);
+
+  const trackedClaims = useMemo(() => {
+    const unresolved = (c: OwnershipClaim) => c.status === 'Pending Review' || c.status === 'Under Verification' || c.status === 'Approved';
+    return [...claims].sort((a, b) => Number(unresolved(b)) - Number(unresolved(a))).slice(0, 3);
+  }, [claims]);
+
+  const stats = [
+    {
+      label: 'Active listings',
+      value: activeItems.length,
+      suffix: '',
+      hint: `${lostActive} lost · ${foundActive} found`,
+      icon: FileText,
+      tab: 'discover' as NavTab,
+    },
+    {
+      label: 'Claims to review',
+      value: openClaims.length,
+      suffix: '',
+      hint: openClaims.length ? 'Waiting on verification' : 'Nothing pending',
+      icon: ShieldCheck,
+      tab: 'claims' as NavTab,
+    },
+    {
+      label: 'AI potential matches',
+      value: matches.length,
+      suffix: '',
+      hint: newMatches ? `${newMatches} new to review` : 'No new matches',
+      icon: Sparkles,
+      tab: 'discover' as NavTab,
+    },
+    {
+      label: 'Recovery rate',
+      value: recoveryRate,
+      suffix: '%',
+      hint: `${recoveredCount} of ${items.length} items returned`,
+      icon: BarChart3,
+      tab: 'activity' as NavTab,
+    },
+  ];
 
   return (
-    <div className="space-y-8">
-      {/* A. Welcome Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-[#315D9B]">
-            {session.department} • {session.role}
-          </p>
-          <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight mt-0.5">
-            Welcome back, {session.name.split(' ')[0]}
-          </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            {items.length === 0
-              ? 'Your campus recovery feed is clean and ready. Report a lost or found item below.'
-              : 'Search live campus listings, review AI-matched pairs, or log a new item.'}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-3 self-start sm:self-auto">
-          <button
-            onClick={() => onNavigate('notifications')}
-            className="relative p-2.5 rounded-xl bg-white border border-slate-200 hover:border-slate-300 text-slate-700 transition cursor-pointer"
-          >
-            <Bell className="w-5 h-5" />
-            {unreadNotifCount > 0 && (
-              <span className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-[#315D9B] text-white text-[10px] font-bold flex items-center justify-center">
-                {unreadNotifCount}
-              </span>
-            )}
-          </button>
-          <button
-            onClick={() => onNavigate('profile')}
-            className="flex items-center gap-2.5 pl-2 pr-3.5 py-1.5 rounded-xl bg-white border border-slate-200 hover:border-slate-300 transition cursor-pointer"
-          >
-            <div className="w-8 h-8 rounded-lg bg-[#123D32] text-white text-xs font-bold flex items-center justify-center">
-              {session.avatar}
-            </div>
-            <div className="text-left hidden sm:block">
-              <div className="text-xs font-bold text-slate-900 leading-tight">{session.name}</div>
-              <div className="text-[11px] text-slate-400">{session.campusId}</div>
-            </div>
-          </button>
-        </div>
-      </div>
-
-      {/* B. Prominent Search Field */}
-      <div className="relative">
-        <div className="flex items-center bg-white rounded-2xl border border-slate-200 focus-within:border-[#123D32] focus-within:ring-4 focus-within:ring-[#123D32]/10 shadow-xs transition px-4 py-3.5">
-          <Search className="w-5 h-5 text-slate-400 mr-3 shrink-0" />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search for something you've lost..."
-            className="w-full text-sm sm:text-base text-slate-900 placeholder:text-slate-400 focus:outline-none"
-          />
-          {query && (
-            <button onClick={() => setQuery('')} className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer">
-              <X className="w-4 h-4" />
-            </button>
-          )}
-          <button
-            onClick={() => onNavigate('discover')}
-            className="ml-2 px-3 py-1.5 rounded-xl bg-[#F7F9F8] hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700 flex items-center gap-1.5 shrink-0 cursor-pointer"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span>Filters</span>
-          </button>
-        </div>
-
-        {/* Instant Search Dropdown with Item Photographs */}
-        <AnimatePresence>
-          {query.trim() && (
-            <motion.div
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 6 }}
-              className="absolute left-0 right-0 mt-2 bg-white rounded-2xl border border-slate-200 shadow-xl z-20 overflow-hidden"
-            >
-              {instantMatches.length === 0 ? (
-                <div className="p-6 text-center text-sm text-slate-500">
-                  No listings matching "{query}".{' '}
-                  <button
-                    onClick={() => onOpenReport('lost')}
-                    className="text-[#123D32] font-semibold underline cursor-pointer"
-                  >
-                    Report it as lost
-                  </button>
-                </div>
-              ) : (
-                <div className="divide-y divide-slate-100">
-                  {instantMatches.map((item) => (
-                    <button
-                      key={item.id}
-                      onClick={() => onSelectItem(item)}
-                      className="w-full p-3.5 hover:bg-[#F7F9F8] flex items-center gap-3.5 text-left transition cursor-pointer"
-                    >
-                      <img
-                        src={item.imageUrl}
-                        alt={item.title}
-                        className="w-12 h-12 rounded-xl object-cover border border-slate-200 shrink-0"
-                      />
-                      <div className="flex-1 min-w-0">
-                        <div className="text-sm font-semibold text-slate-900 truncate">{item.title}</div>
-                        <div className="text-xs text-slate-500 flex items-center gap-2 mt-0.5">
-                          <span>{item.location}</span>
-                          <span>•</span>
-                          <span>{item.date}</span>
-                        </div>
-                      </div>
-                      <span
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-bold uppercase ${
-                          item.type === 'lost'
-                            ? 'bg-[#EAF3EF] text-[#123D32]'
-                            : 'bg-[#EDF3FA] text-[#315D9B]'
-                        }`}
-                      >
-                        {item.type}
-                      </span>
-                    </button>
-                  ))}
-                </div>
+    <div className="space-y-6">
+      {/* Search + primary actions */}
+      <Card>
+        <CardContent className="flex flex-col gap-3 p-3 sm:p-4 lg:flex-row lg:items-center">
+          <div className="relative flex-1">
+            <div className="flex h-11 items-center rounded-md border border-input bg-background px-3 shadow-xs transition focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/25">
+              <Search className="mr-2.5 size-4 shrink-0 text-muted-foreground" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search by item, category, campus zone or reference ID…"
+                aria-label="Search listings"
+                className="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground/70"
+              />
+              {query && (
+                <button
+                  onClick={() => setQuery('')}
+                  aria-label="Clear search"
+                  className="cursor-pointer rounded p-1 text-muted-foreground hover:text-foreground"
+                >
+                  <X className="size-4" />
+                </button>
               )}
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
+            </div>
 
-      {/* C. Two Primary Action Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <motion.button
-          whileHover={{ y: -2 }}
-          whileTap={{ scale: 0.99 }}
-          onClick={() => onOpenReport('lost')}
-          className="group p-6 rounded-2xl bg-[#123D32] hover:bg-[#1C5948] text-white text-left transition shadow-xs flex items-center justify-between cursor-pointer"
-        >
-          <div>
-            <span className="inline-block px-2.5 py-1 rounded-lg bg-white/10 text-emerald-100 text-[11px] font-semibold mb-3">
-              Report Misplaced Item
-            </span>
-            <h2 className="text-xl font-bold">I Lost Something</h2>
-            <p className="text-sm text-emerald-100/80 mt-1">
-              Report an item you've misplaced and activate AI smart matching.
-            </p>
+            <AnimatePresence>
+              {query.trim() && (
+                <motion.div
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 6 }}
+                  className="absolute left-0 right-0 z-20 mt-2 overflow-hidden rounded-lg border bg-card shadow-xl"
+                >
+                  {instantMatches.length === 0 ? (
+                    <div className="p-6 text-center text-sm text-muted-foreground">
+                      No listings matching “{query}”.{' '}
+                      <button
+                        onClick={() => onOpenReport('lost')}
+                        className="cursor-pointer font-semibold text-foreground underline"
+                      >
+                        Report it as lost
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="divide-y">
+                      {instantMatches.map((item) => (
+                        <button
+                          key={item.id}
+                          onClick={() => onSelectItem(item)}
+                          className="flex w-full cursor-pointer items-center gap-3 p-3 text-left transition hover:bg-accent/60"
+                        >
+                          <Avatar className="size-11 rounded-md">
+                            <AvatarImage src={item.imageUrl} alt={item.title} className="rounded-md" />
+                            <AvatarFallback className="rounded-md text-xs">{item.category.slice(0, 2)}</AvatarFallback>
+                          </Avatar>
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-sm font-medium">{item.title}</div>
+                            <div className="mt-0.5 text-xs text-muted-foreground">
+                              {item.location} · {item.date} · {item.refCode}
+                            </div>
+                          </div>
+                          <Badge
+                            className={
+                              item.type === 'lost'
+                                ? 'border-transparent bg-[#EAF3EF] text-[#123D32]'
+                                : 'border-transparent bg-[#EDF3FA] text-[#315D9B]'
+                            }
+                          >
+                            {item.type === 'lost' ? 'Lost' : 'Found'}
+                          </Badge>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
-          <div className="w-12 h-12 rounded-2xl bg-white/10 group-hover:bg-white/20 flex items-center justify-center shrink-0 transition">
-            <ArrowRight className="w-5 h-5" />
-          </div>
-        </motion.button>
 
-        <motion.button
-          whileHover={{ y: -2 }}
-          whileTap={{ scale: 0.99 }}
-          onClick={() => onOpenReport('found')}
-          className="group p-6 rounded-2xl bg-[#315D9B] hover:bg-[#284e84] text-white text-left transition shadow-xs flex items-center justify-between cursor-pointer"
-        >
-          <div>
-            <span className="inline-block px-2.5 py-1 rounded-lg bg-white/15 text-blue-100 text-[11px] font-semibold mb-3">
-              Log Recovered Belonging
-            </span>
-            <h2 className="text-xl font-bold">I Found Something</h2>
-            <p className="text-sm text-blue-100/85 mt-1">
-              Help someone recover their belongings safely on campus.
-            </p>
+          <div className="grid grid-cols-2 gap-2 lg:flex">
+            <Button size="lg" className="h-11 px-5" onClick={() => onOpenReport('lost')}>
+              <Search /> I lost something
+            </Button>
+            <Button
+              size="lg"
+              className="h-11 bg-[#315D9B] px-5 text-white hover:bg-[#284e84]"
+              onClick={() => onOpenReport('found')}
+            >
+              <PackageCheck /> I found something
+            </Button>
           </div>
-          <div className="w-12 h-12 rounded-2xl bg-white/15 group-hover:bg-white/25 flex items-center justify-center shrink-0 transition">
-            <ArrowRight className="w-5 h-5" />
-          </div>
-        </motion.button>
-      </div>
+        </CardContent>
+      </Card>
 
-      {/* F. Community Statistics */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-        {[
-          { label: 'Items Reported', value: items.length, accent: 'text-[#123D32]' },
-          { label: 'Successfully Recovered', value: recoveredCount, accent: 'text-[#315D9B]' },
-          { label: 'Active Listings', value: activeCount, accent: 'text-[#123D32]' },
-          { label: 'AI Potential Matches', value: matches.length, accent: 'text-[#315D9B]' },
-        ].map((stat) => (
-          <div
+      {/* Stat cards */}
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {stats.map((stat) => (
+          <button
             key={stat.label}
-            className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 flex flex-col justify-between"
+            type="button"
+            onClick={() => onNavigate(stat.tab)}
+            className="cursor-pointer rounded-lg text-left outline-none transition focus-visible:ring-[3px] focus-visible:ring-ring/30"
           >
-            <span className="text-xs font-medium text-slate-500">{stat.label}</span>
-            <span className={`text-2xl sm:text-3xl font-bold mt-2 ${stat.accent}`}>
-              <AnimatedNumber value={stat.value} />
-            </span>
-          </div>
+            <Card className="h-full transition hover:border-foreground/25">
+              <CardHeader className="flex flex-row items-center justify-between">
+                <CardTitle className="text-sm font-medium">{stat.label}</CardTitle>
+                <stat.icon aria-hidden className="size-5 text-muted-foreground" />
+              </CardHeader>
+              <CardContent>
+                <p className="text-2xl font-semibold tabular-nums">
+                  <AnimatedNumber value={stat.value} />
+                  {stat.suffix}
+                </p>
+                <p className="text-xs text-muted-foreground">{stat.hint}</p>
+              </CardContent>
+            </Card>
+          </button>
         ))}
       </div>
 
-      {/* E. Potential Matches (Shown when matches exist) */}
+      {/* Chart */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg">Reports vs recoveries</CardTitle>
+          <CardDescription>
+            Items reported on campus against items marked recovered, by listing date (last 14 days)
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="relative">
+            <ChartContainer config={overviewChartConfig} className="h-64 w-full">
+              <AreaChart data={series} margin={{ left: 4, right: 4, top: 8 }} accessibilityLayer>
+                <defs>
+                  <linearGradient id="kfRecovered" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="var(--color-recovered)" stopOpacity={0.25} />
+                    <stop offset="100%" stopColor="var(--color-recovered)" stopOpacity={0.02} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid vertical={false} strokeDasharray="3 3" />
+                <XAxis dataKey="day" tickLine={false} axisLine={false} tickMargin={8} interval="preserveStartEnd" minTickGap={24} />
+                <YAxis tickLine={false} axisLine={false} width={28} allowDecimals={false} />
+                <ChartTooltip content={<ChartTooltipContent />} />
+                <ChartLegend content={<ChartLegendContent />} />
+                <Area
+                  dataKey="reported"
+                  type="monotone"
+                  stroke="var(--color-reported)"
+                  strokeDasharray="4 4"
+                  fill="none"
+                  strokeWidth={2}
+                />
+                <Area
+                  dataKey="recovered"
+                  type="monotone"
+                  stroke="var(--color-recovered)"
+                  fill="url(#kfRecovered)"
+                  strokeWidth={2}
+                />
+              </AreaChart>
+            </ChartContainer>
+            {!chartHasData && (
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center pb-10">
+                <p className="rounded-md bg-background/90 px-3 py-1.5 text-sm text-muted-foreground">
+                  Your trend appears here once reports come in.
+                </p>
+              </div>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Claims + activity */}
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card>
+          <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
+            <div className="space-y-1.5">
+              <CardTitle className="text-lg">Claims & handovers</CardTitle>
+              <CardDescription>Ownership verification, step by step</CardDescription>
+            </div>
+            <Button variant="ghost" size="sm" onClick={() => onNavigate('claims')}>
+              View all
+            </Button>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-5">
+            {trackedClaims.length === 0 ? (
+              <div className="rounded-lg border border-dashed p-8 text-center">
+                <ShieldCheck className="mx-auto mb-2 size-6 text-muted-foreground" />
+                <p className="text-sm font-medium">No claims yet</p>
+                <p className="mx-auto mt-1 max-w-xs text-xs text-muted-foreground">
+                  When someone claims a found item, or you claim one, the verification progress shows up here.
+                </p>
+              </div>
+            ) : (
+              trackedClaims.map((claim) => (
+                <button
+                  key={claim.id}
+                  type="button"
+                  onClick={() => onNavigate('claims')}
+                  className="flex cursor-pointer flex-col gap-2 rounded-md text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/30"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="truncate text-sm font-medium">{claim.itemTitle}</h3>
+                    <Badge className={claimBadgeClass(claim.status)}>{claim.status}</Badge>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {claim.isIncoming ? 'Claimed by' : 'Your claim as'} {claim.claimantName} · {claim.claimantRole}
+                  </p>
+                  <div className="flex items-center gap-3">
+                    <Progress value={CLAIM_PROGRESS[claim.status]} aria-label={`${claim.itemTitle} verification progress`} />
+                    <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                      {CLAIM_PROGRESS[claim.status]}%
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <Avatar className="size-6">
+                      <AvatarImage src={claim.itemImage} alt={claim.itemTitle} />
+                      <AvatarFallback className="text-[10px]">
+                        {claim.claimantName
+                          .split(' ')
+                          .map((p) => p[0])
+                          .join('')
+                          .slice(0, 2)}
+                      </AvatarFallback>
+                    </Avatar>
+                    <span className="text-xs text-muted-foreground">Submitted {claim.submittedDate}</span>
+                  </div>
+                </button>
+              ))
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
+            <div className="space-y-1.5">
+              <CardTitle className="text-lg">Recent activity</CardTitle>
+              <CardDescription>Matches, claims and messages for you</CardDescription>
+            </div>
+            <Button variant="ghost" size="sm" onClick={() => onNavigate('notifications')}>
+              View all
+            </Button>
+          </CardHeader>
+          <CardContent>
+            {notifications.length === 0 ? (
+              <div className="rounded-lg border border-dashed p-8 text-center">
+                <Bell className="mx-auto mb-2 size-6 text-muted-foreground" />
+                <p className="text-sm font-medium">All quiet</p>
+                <p className="mx-auto mt-1 max-w-xs text-xs text-muted-foreground">
+                  You’ll be notified here when an AI match, claim or message needs you.
+                </p>
+              </div>
+            ) : (
+              <ol className="flex flex-col gap-4">
+                {notifications.slice(0, 5).map((n) => {
+                  const Icon = NOTIF_ICON[n.category];
+                  return (
+                    <li key={n.id}>
+                      <button
+                        type="button"
+                        onClick={() => onOpenNotification(n)}
+                        className="flex w-full cursor-pointer items-start gap-3 rounded-md text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/30"
+                      >
+                        <Avatar className="size-8">
+                          {n.itemImage ? <AvatarImage src={n.itemImage} alt="" /> : null}
+                          <AvatarFallback className="bg-[#EAF3EF] text-[#123D32]">
+                            <Icon className="size-4" />
+                          </AvatarFallback>
+                        </Avatar>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm leading-snug">
+                            <span className="font-medium">{n.title}</span>
+                          </p>
+                          <p className="line-clamp-1 text-xs text-muted-foreground">{n.description}</p>
+                          <p className="text-xs text-muted-foreground/80">{n.timestamp}</p>
+                        </div>
+                        {!n.read && <span aria-label="Unread" className="mt-2 size-2 shrink-0 rounded-full bg-[#315D9B]" />}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* AI potential matches */}
       {matches.length > 0 && (
-        <section className="space-y-3.5">
+        <section className="space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-[#315D9B]" />
-              <h2 className="text-lg font-bold text-slate-900">AI-Assisted Potential Matches</h2>
+              <Sparkles className="size-4 text-[#315D9B]" />
+              <h2 className="text-lg font-semibold tracking-tight">AI-assisted potential matches</h2>
             </div>
-            <button
-              onClick={() => onNavigate('discover')}
-              className="text-xs font-semibold text-[#315D9B] hover:underline cursor-pointer"
-            >
-              Explore All Matches
-            </button>
+            <Button variant="ghost" size="sm" onClick={() => onNavigate('discover')}>
+              Explore all
+            </Button>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             {matches.slice(0, 2).map((m) => {
               const lost = items.find((i) => i.id === m.lostItemId);
               const found = items.find((i) => i.id === m.foundItemId);
               if (!lost || !found) return null;
               return (
-                <div
-                  key={m.id}
-                  className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 shadow-2xs space-y-4"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#EDF3FA] text-[#315D9B] text-xs font-bold">
-                      <Sparkles className="w-3 h-3" /> {m.confidence}% Similarity Match
-                    </span>
-                    <span className="text-xs text-slate-400">{lost.location}</span>
-                  </div>
-
-                  {/* Side-by-Side Photographs */}
-                  <div className="grid grid-cols-2 gap-3">
-                    <button
-                      onClick={() => onSelectItem(lost)}
-                      className="flex items-center gap-2.5 p-2 rounded-xl bg-[#F7F9F8] hover:bg-[#EAF3EF]/60 border border-slate-200/70 text-left transition cursor-pointer"
-                    >
-                      <img
-                        src={lost.imageUrl}
-                        alt={lost.title}
-                        className="w-12 h-12 rounded-lg object-cover shrink-0"
-                      />
-                      <div className="min-w-0">
-                        <span className="text-[10px] font-bold uppercase text-[#123D32]">Lost</span>
-                        <div className="text-xs font-semibold text-slate-900 truncate">{lost.title}</div>
-                      </div>
-                    </button>
-
-                    <button
-                      onClick={() => onSelectItem(found)}
-                      className="flex items-center gap-2.5 p-2 rounded-xl bg-[#F7F9F8] hover:bg-[#EDF3FA]/60 border border-slate-200/70 text-left transition cursor-pointer"
-                    >
-                      <img
-                        src={found.imageUrl}
-                        alt={found.title}
-                        className="w-12 h-12 rounded-lg object-cover shrink-0"
-                      />
-                      <div className="min-w-0">
-                        <span className="text-[10px] font-bold uppercase text-[#315D9B]">Found</span>
-                        <div className="text-xs font-semibold text-slate-900 truncate">{found.title}</div>
-                      </div>
-                    </button>
-                  </div>
-
-                  <p className="text-xs text-slate-600 leading-relaxed">{m.reason}</p>
-                </div>
+                <Card key={m.id}>
+                  <CardContent className="space-y-4 p-4 sm:p-5">
+                    <div className="flex items-center justify-between">
+                      <Badge className="gap-1.5 border-transparent bg-[#EDF3FA] text-[#315D9B]">
+                        <Sparkles className="size-3" /> {m.confidence}% similarity
+                      </Badge>
+                      <span className="text-xs text-muted-foreground">{lost.location}</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      {[
+                        { it: lost, tag: 'Lost', color: 'text-[#123D32]' },
+                        { it: found, tag: 'Found', color: 'text-[#315D9B]' },
+                      ].map(({ it, tag, color }) => (
+                        <button
+                          key={tag}
+                          onClick={() => onSelectItem(it)}
+                          className="flex cursor-pointer items-center gap-2.5 rounded-md border bg-background p-2 text-left transition hover:bg-accent/50"
+                        >
+                          <Avatar className="size-12 rounded-md">
+                            <AvatarImage src={it.imageUrl} alt={it.title} className="rounded-md" />
+                            <AvatarFallback className="rounded-md text-xs">{tag[0]}</AvatarFallback>
+                          </Avatar>
+                          <div className="min-w-0">
+                            <span className={`text-[11px] font-semibold ${color}`}>{tag}</span>
+                            <div className="truncate text-xs font-medium">{it.title}</div>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-xs leading-relaxed text-muted-foreground">{m.reason}</p>
+                  </CardContent>
+                </Card>
               );
             })}
           </div>
         </section>
       )}
 
-      {/* D. Recently Reported Items */}
-      <section className="space-y-4">
+      {/* Recently reported */}
+      <section className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold text-slate-900">Recently Reported Items</h2>
+          <h2 className="text-lg font-semibold tracking-tight">Recently reported</h2>
           {items.length > 0 && (
-            <div className="flex items-center gap-3">
-              <button
-                onClick={() => onNavigate('lost')}
-                className="text-xs font-semibold text-[#123D32] hover:underline cursor-pointer"
-              >
-                All Lost
-              </button>
-              <button
-                onClick={() => onNavigate('found')}
-                className="text-xs font-semibold text-[#315D9B] hover:underline cursor-pointer"
-              >
-                All Found
-              </button>
+            <div className="flex items-center gap-1">
+              <Button variant="ghost" size="sm" onClick={() => onNavigate('lost')}>
+                All lost
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => onNavigate('found')}>
+                All found
+              </Button>
             </div>
           )}
         </div>
 
         {items.length === 0 ? (
-          <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center">
-            <div className="w-12 h-12 rounded-2xl bg-[#EAF3EF] text-[#123D32] flex items-center justify-center mx-auto mb-3">
-              <Sparkles className="w-6 h-6" />
-            </div>
-            <h3 className="text-base font-bold text-slate-900">No items reported yet</h3>
-            <p className="text-sm text-slate-500 max-w-md mx-auto mt-1 mb-5">
-              This live campus workspace starts completely clean. Publish your first lost or found report to see it appear here with AI tagging.
-            </p>
-            <div className="flex flex-wrap items-center justify-center gap-3">
-              <button
-                onClick={() => onOpenReport('lost')}
-                className="px-4 py-2.5 rounded-xl bg-[#123D32] text-white text-xs font-semibold cursor-pointer"
-              >
-                Report Lost Item
-              </button>
-              <button
-                onClick={() => onOpenReport('found')}
-                className="px-4 py-2.5 rounded-xl bg-[#315D9B] text-white text-xs font-semibold cursor-pointer"
-              >
-                Report Found Item
-              </button>
-            </div>
-          </div>
+          <Card className="border-dashed shadow-none">
+            <CardContent className="flex flex-col items-center p-10 text-center">
+              <div className="mb-3 flex size-12 items-center justify-center rounded-lg bg-[#EAF3EF] text-[#123D32]">
+                <Sparkles className="size-6" />
+              </div>
+              <h3 className="text-base font-semibold">No items reported yet</h3>
+              <p className="mx-auto mb-5 mt-1 max-w-md text-sm text-muted-foreground">
+                This workspace starts clean. Publish your first lost or found report and it will appear here with AI tagging.
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                <Button onClick={() => onOpenReport('lost')}>Report lost item</Button>
+                <Button className="bg-[#315D9B] text-white hover:bg-[#284e84]" onClick={() => onOpenReport('found')}>
+                  Report found item
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
             {items.slice(0, 6).map((item) => (
               <ItemCardHorizontal
                 key={item.id}
@@ -1424,39 +1624,42 @@ function OverviewView({
         )}
       </section>
 
-      {/* G. How KithFind Works (3 Steps) */}
-      <section className="bg-white rounded-2xl border border-slate-200/80 p-6 sm:p-8">
-        <h2 className="text-base font-bold text-slate-900 mb-4">How KithFind Works in Three Steps</h2>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      {/* How it works */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg">How KithFind works</CardTitle>
+          <CardDescription>From “where is it?” to back in your hands, without sharing your phone number</CardDescription>
+        </CardHeader>
+        <CardContent className="grid grid-cols-1 gap-6 md:grid-cols-3">
           {[
             {
-              step: '01',
-              title: 'Log or Browse with Photos',
-              desc: 'Post a misplaced or found item in under a minute with AI category tagging and campus zone pins.',
+              icon: Camera,
+              title: 'Report with a photo',
+              desc: 'Log a lost or found item in under a minute. AI suggests the category and tags, and you pin the campus zone.',
             },
             {
-              step: '02',
-              title: 'Verify Ownership Privately',
-              desc: 'Claimants submit hidden distinguishing marks while keeping phone numbers and personal emails masked.',
+              icon: ShieldCheck,
+              title: 'Verify ownership privately',
+              desc: 'Claimants describe hidden marks only the owner knows. Contact details stay masked, chat stays in-app.',
             },
             {
-              step: '03',
-              title: 'Safe Campus QR Handover',
-              desc: 'Approve valid claims to generate a QR Handover Pass for pickup at verified campus desks.',
+              icon: QrCode,
+              title: 'Hand over with a QR pass',
+              desc: 'Approved claims get a QR handover pass for pickup at a safe campus spot or desk.',
             },
           ].map((s) => (
-            <div key={s.step} className="flex gap-3.5">
-              <span className="w-8 h-8 rounded-lg bg-[#EAF3EF] text-[#123D32] font-bold text-xs flex items-center justify-center shrink-0">
-                {s.step}
+            <div key={s.title} className="flex gap-3.5">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-[#EAF3EF] text-[#123D32]">
+                <s.icon className="size-4" />
               </span>
               <div>
-                <h3 className="text-sm font-bold text-slate-900">{s.title}</h3>
-                <p className="text-xs text-slate-500 mt-1 leading-relaxed">{s.desc}</p>
+                <h3 className="text-sm font-semibold">{s.title}</h3>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{s.desc}</p>
               </div>
             </div>
           ))}
-        </div>
-      </section>
+        </CardContent>
+      </Card>
     </div>
   );
 }
@@ -2744,7 +2947,9 @@ function MyActivityView({
   onUpdateClaimStatus,
   onOpenQrPass,
   onOpenReport,
+  initialTab,
 }: {
+  initialTab?: 'lost' | 'found' | 'claims' | 'recovered' | 'saved';
   items: CampusItem[];
   claims: OwnershipClaim[];
   onSelectItem: (it: CampusItem) => void;
@@ -2754,7 +2959,7 @@ function MyActivityView({
   onOpenQrPass: (claim: OwnershipClaim) => void;
   onOpenReport: (type: ItemType) => void;
 }) {
-  const [tab, setTab] = useState<'lost' | 'found' | 'claims' | 'recovered' | 'saved'>('claims');
+  const [tab, setTab] = useState<'lost' | 'found' | 'claims' | 'recovered' | 'saved'>(initialTab ?? 'claims');
 
   const myLost = items.filter((i) => i.isMine && i.type === 'lost');
   const myFound = items.filter((i) => i.isMine && i.type === 'found');
