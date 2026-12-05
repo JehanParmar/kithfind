@@ -52,6 +52,7 @@ import {
   PanelLeft,
   BadgeCheck,
   PackageCheck,
+  Settings2,
 } from 'lucide-react';
 import {
   CampusItem,
@@ -90,6 +91,9 @@ import {
   type ChartConfig,
 } from '@/components/ui/chart';
 import { Progress } from '@/components/ui/progress';
+import { Switch } from '@/components/ui/switch';
+import { Input } from '@/components/ui/input';
+import { Checkbox } from '@/components/ui/checkbox';
 import Auth01, { type AuthSubmitPayload, type CampusRole } from '@/components/ui/auth-01';
 
 // Brand emblem (see components/brand.tsx)
@@ -738,7 +742,7 @@ function KithFindWorkspace({
 
       {/* MAIN CONTENT AREA */}
       <main className="pb-24 lg:pb-12">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8">
+        <div className="max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8">
           <AnimatePresence mode="wait">
             {selectedItem ? (
               <motion.div
@@ -874,6 +878,14 @@ function KithFindWorkspace({
                       );
                     }}
                     onNavigate={setActiveTab}
+                    onOpenItem={(ref) => {
+                      const it = items.find((i) => i.refCode === ref);
+                      if (it) setSelectedItem(it);
+                      else showToast(`Listing ${ref} is no longer available`);
+                    }}
+                    onRead={(id) =>
+                      setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, unreadCount: 0 } : c)))
+                    }
                   />
                 )}
 
@@ -885,6 +897,7 @@ function KithFindWorkspace({
                       showToast('All notifications marked read');
                     }}
                     onClickNotification={openNotification}
+                    onNavigate={setActiveTab}
                   />
                 )}
 
@@ -896,6 +909,8 @@ function KithFindWorkspace({
                     onUpdateSession={onUpdateSession}
                     onLogout={onLogout}
                     showToast={showToast}
+                    onNavigate={setActiveTab}
+                    onSelectItem={setSelectedItem}
                   />
                 )}
 
@@ -3155,132 +3170,251 @@ function MyActivityView({
 /* ============================================================================
    9. MESSAGES VIEW
 ============================================================================ */
+function getInitials(name: string) {
+  return (
+    name
+      .split(' ')
+      .filter(Boolean)
+      .map((p) => p[0])
+      .join('')
+      .slice(0, 2)
+      .toUpperCase() || 'KF'
+  );
+}
+
 function MessagesView({
   conversations,
   onSendMessage,
   onNavigate,
+  onOpenItem,
+  onRead,
 }: {
   conversations: Conversation[];
   onSendMessage: (convId: string, text: string, safeSpot?: string) => void;
   onNavigate: (tab: NavTab) => void;
+  onOpenItem: (refCode: string) => void;
+  onRead: (convId: string) => void;
 }) {
   const [selectedId, setSelectedId] = useState<string>(conversations[0]?.id || '');
   const [draft, setDraft] = useState('');
+  const [filter, setFilter] = useState<'all' | 'unread'>('all');
+  const [search, setSearch] = useState('');
+  const [chatOpen, setChatOpen] = useState(false);
+  const [checks, setChecks] = useState<Record<string, boolean[]>>({});
+  const scrollRef = React.useRef<HTMLDivElement>(null);
 
   const activeConv = conversations.find((c) => c.id === selectedId) || conversations[0];
 
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [activeConv?.id, activeConv?.messages.length]);
+
+  useEffect(() => {
+    if (activeConv && activeConv.unreadCount > 0) onRead(activeConv.id);
+  }, [activeConv?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const visibleConvs = conversations.filter((c) => {
+    if (filter === 'unread' && c.unreadCount === 0) return false;
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      c.participantName.toLowerCase().includes(q) ||
+      c.itemTitle.toLowerCase().includes(q) ||
+      c.itemRef.toLowerCase().includes(q)
+    );
+  });
+  const unreadThreads = conversations.filter((c) => c.unreadCount > 0).length;
+
+  const CHECKLIST = [
+    'Distinguishing details verified',
+    'Safe campus spot agreed',
+    'Campus ID and QR Handover Pass ready',
+    'Item condition confirmed at handover',
+  ];
+  const checked = (activeConv && checks[activeConv.id]) || CHECKLIST.map(() => false);
+  const toggleCheck = (idx: number) => {
+    if (!activeConv) return;
+    const next = [...checked];
+    next[idx] = !next[idx];
+    setChecks((prev) => ({ ...prev, [activeConv.id]: next }));
+  };
+
+  const SAFE_SPOTS = [
+    { name: 'Main Library Help Desk', note: 'Staffed, CCTV, open until 8 PM' },
+    { name: 'Gate 1 Security Office', note: 'Guard on duty 24/7' },
+    { name: 'Cafeteria North Counter', note: 'Busy and well lit' },
+  ];
+
   if (conversations.length === 0) {
     return (
-      <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-12 text-center">
-        <MessageSquare className="w-10 h-10 text-[#315D9B] mx-auto mb-3" />
-        <h2 className="text-lg font-bold text-slate-900">No private messages yet</h2>
-        <p className="text-sm text-slate-500 max-w-md mx-auto mt-1 mb-5">
-          When you contact a finder or review an ownership claim, private campus coordination threads appear here.
-        </p>
-        <button
-          onClick={() => onNavigate('discover')}
-          className="px-4 py-2.5 rounded-xl bg-[#123D32] text-white text-xs font-semibold cursor-pointer"
-        >
-          Browse Campus Listings
-        </button>
-      </div>
+      <Card className="border-dashed shadow-none">
+        <CardContent className="flex flex-col items-center p-12 text-center">
+          <MessageSquare className="mx-auto mb-3 size-10 text-[#315D9B]" />
+          <h2 className="text-lg font-semibold">No private messages yet</h2>
+          <p className="mx-auto mb-5 mt-1 max-w-md text-sm text-muted-foreground">
+            When you contact a finder or review an ownership claim, private campus coordination threads appear here.
+          </p>
+          <Button onClick={() => onNavigate('discover')}>Browse campus listings</Button>
+        </CardContent>
+      </Card>
     );
   }
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden grid grid-cols-1 md:grid-cols-12 min-h-[540px]">
-      {/* Conversation List */}
-      <div className="md:col-span-4 border-r border-slate-200 divide-y divide-slate-100">
-        <div className="p-4 font-bold text-sm text-slate-900">Campus Handoff Threads</div>
-        {conversations.map((conv) => (
-          <button
-            key={conv.id}
-            onClick={() => setSelectedId(conv.id)}
-            className={`w-full p-3.5 text-left flex items-center gap-3 transition cursor-pointer ${
-              activeConv?.id === conv.id ? 'bg-[#EAF3EF]/70' : 'hover:bg-slate-50'
-            }`}
-          >
-            <img
-              src={conv.itemImage}
-              alt={conv.itemTitle}
-              className="w-11 h-11 rounded-xl object-cover border border-slate-200 shrink-0"
+    <div className="grid h-[calc(100svh-10rem)] min-h-[520px] overflow-hidden rounded-lg border bg-card shadow-sm lg:grid-cols-[320px_minmax(0,1fr)] xl:grid-cols-[320px_minmax(0,1fr)_320px]">
+      {/* Thread list */}
+      <div className={cn('min-h-0 flex-col border-r', chatOpen ? 'hidden lg:flex' : 'flex')}>
+        <div className="space-y-3 border-b p-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold">Campus handoff threads</h2>
+            {unreadThreads > 0 && (
+              <Badge className="border-transparent bg-[#315D9B] text-white">{unreadThreads} new</Badge>
+            )}
+          </div>
+          <div className="flex h-9 items-center rounded-md border border-input bg-background px-2.5 focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/25">
+            <Search className="mr-2 size-3.5 text-muted-foreground" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search person, item or ref…"
+              aria-label="Search conversations"
+              className="w-full bg-transparent text-xs outline-none placeholder:text-muted-foreground/70"
             />
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-900 truncate">{conv.participantName}</span>
-                <span className="text-[10px] text-slate-400">{conv.lastTimestamp}</span>
-              </div>
-              <div className="text-[11px] font-medium text-[#315D9B] truncate">{conv.itemTitle}</div>
-              <div className="text-xs text-slate-500 truncate mt-0.5">
-                {conv.messages[conv.messages.length - 1]?.text}
-              </div>
-            </div>
-          </button>
-        ))}
+          </div>
+          <div className="flex gap-1.5">
+            {(['all', 'unread'] as const).map((f) => (
+              <button
+                key={f}
+                onClick={() => setFilter(f)}
+                className={cn(
+                  'cursor-pointer rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                  filter === f
+                    ? 'border-primary bg-primary text-primary-foreground'
+                    : 'bg-background text-muted-foreground hover:text-foreground'
+                )}
+              >
+                {f === 'all' ? `All (${conversations.length})` : `Unread (${unreadThreads})`}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="min-h-0 flex-1 divide-y overflow-y-auto">
+          {visibleConvs.length === 0 ? (
+            <p className="p-6 text-center text-xs text-muted-foreground">No conversations match.</p>
+          ) : (
+            visibleConvs.map((conv) => {
+              const last = conv.messages[conv.messages.length - 1];
+              return (
+                <button
+                  key={conv.id}
+                  onClick={() => {
+                    setSelectedId(conv.id);
+                    setChatOpen(true);
+                  }}
+                  className={cn(
+                    'flex w-full cursor-pointer items-center gap-3 p-3.5 text-left transition-colors',
+                    activeConv?.id === conv.id ? 'bg-accent/70' : 'hover:bg-accent/40'
+                  )}
+                >
+                  <Avatar className="size-11 rounded-md">
+                    <AvatarImage src={conv.itemImage} alt={conv.itemTitle} className="rounded-md" />
+                    <AvatarFallback className="rounded-md text-xs">{getInitials(conv.participantName)}</AvatarFallback>
+                  </Avatar>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={cn('truncate text-sm', conv.unreadCount ? 'font-semibold' : 'font-medium')}>
+                        {conv.participantName}
+                      </span>
+                      <span className="shrink-0 text-[11px] text-muted-foreground">{conv.lastTimestamp}</span>
+                    </div>
+                    <div className="truncate text-[11px] font-medium text-[#315D9B]">{conv.itemTitle}</div>
+                    <div className="mt-0.5 flex items-center justify-between gap-2">
+                      <span className="truncate text-xs text-muted-foreground">{last?.text}</span>
+                      {conv.unreadCount > 0 && (
+                        <span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-[#315D9B] text-[10px] font-semibold text-white">
+                          {conv.unreadCount}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </button>
+              );
+            })
+          )}
+        </div>
       </div>
 
-      {/* Chat Pane */}
+      {/* Chat pane */}
       {activeConv && (
-        <div className="md:col-span-8 flex flex-col justify-between">
-          <div className="p-4 border-b border-slate-200 flex items-center justify-between bg-[#F7F9F8]">
-            <div className="flex items-center gap-3">
-              <img
-                src={activeConv.itemImage}
-                alt={activeConv.itemTitle}
-                className="w-10 h-10 rounded-xl object-cover border border-slate-200"
-              />
-              <div>
-                <div className="text-sm font-bold text-slate-900">{activeConv.participantName}</div>
-                <div className="text-xs text-slate-500">
-                  {activeConv.itemTitle} ({activeConv.itemRef})
-                </div>
+        <div className={cn('min-h-0 min-w-0 flex-col xl:border-r', chatOpen ? 'flex' : 'hidden lg:flex')}>
+          <div className="flex items-center gap-3 border-b bg-background/60 px-4 py-3">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-8 lg:hidden"
+              aria-label="Back to conversations"
+              onClick={() => setChatOpen(false)}
+            >
+              <ArrowLeft />
+            </Button>
+            <Avatar className="size-10">
+              <AvatarFallback className="bg-primary text-xs font-semibold text-primary-foreground">
+                {getInitials(activeConv.participantName)}
+              </AvatarFallback>
+            </Avatar>
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-sm font-semibold">{activeConv.participantName}</div>
+              <div className="truncate text-xs text-muted-foreground">
+                {activeConv.participantRole} · {activeConv.itemTitle} ({activeConv.itemRef})
               </div>
             </div>
+            <Button variant="outline" size="sm" className="hidden sm:inline-flex xl:hidden" onClick={() => onOpenItem(activeConv.itemRef)}>
+              View listing
+            </Button>
           </div>
 
-          <div className="flex-1 p-4 space-y-3 overflow-y-auto max-h-[360px]">
+          <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 sm:p-5">
+            <p className="mx-auto flex w-fit items-center gap-1.5 rounded-full bg-muted px-3 py-1 text-[11px] text-muted-foreground">
+              <ShieldCheck className="size-3" /> Private thread · phone numbers and personal emails stay hidden
+            </p>
             {activeConv.messages.map((m) => (
               <div
                 key={m.id}
-                className={`flex flex-col max-w-[80%] ${
-                  m.sender === 'me' ? 'ml-auto items-end' : 'items-start'
-                }`}
+                className={cn('flex max-w-[85%] flex-col sm:max-w-[75%]', m.sender === 'me' ? 'ml-auto items-end' : 'items-start')}
               >
                 <div
-                  className={`px-4 py-2.5 rounded-2xl text-xs sm:text-sm ${
-                    m.sender === 'me'
-                      ? 'bg-[#123D32] text-white'
-                      : 'bg-slate-100 text-slate-800'
-                  }`}
+                  className={cn(
+                    'rounded-2xl px-4 py-2.5 text-sm leading-relaxed',
+                    m.sender === 'me' ? 'rounded-br-md bg-[#123D32] text-white' : 'rounded-bl-md bg-slate-100 text-slate-800'
+                  )}
                 >
                   {m.text}
                 </div>
                 {m.safeSpot && (
-                  <span className="mt-1 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#EDF3FA] text-[#315D9B] text-[10px] font-bold">
-                    <MapPin className="w-3 h-3" /> Safe Spot: {m.safeSpot}
+                  <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-[#EDF3FA] px-2.5 py-0.5 text-[11px] font-semibold text-[#315D9B]">
+                    <MapPin className="size-3" /> Safe spot: {m.safeSpot}
                   </span>
                 )}
-                <span className="text-[10px] text-slate-400 mt-1">{m.timestamp}</span>
+                <span className="mt-1 text-[11px] text-muted-foreground">{m.timestamp}</span>
               </div>
             ))}
           </div>
 
-          <div className="p-3.5 border-t border-slate-200 space-y-2.5">
-            <div className="flex flex-wrap gap-1.5">
-              {['Main Library Help Desk', 'Gate 1 Security Office', 'Cafeteria North Counter'].map((spot) => (
+          <div className="space-y-2.5 border-t p-3.5">
+            <div className="flex flex-wrap gap-1.5 xl:hidden">
+              {SAFE_SPOTS.map((spot) => (
                 <button
-                  key={spot}
+                  key={spot.name}
                   type="button"
-                  onClick={() =>
-                    onSendMessage(activeConv.id, `Let's meet at ${spot} for safe verification.`, spot)
-                  }
-                  className="px-2.5 py-1 rounded-full bg-[#EDF3FA] hover:bg-[#315D9B] hover:text-white text-[#315D9B] text-[11px] font-semibold transition cursor-pointer"
+                  onClick={() => onSendMessage(activeConv.id, `Let's meet at ${spot.name} for safe verification.`, spot.name)}
+                  className="cursor-pointer rounded-full bg-[#EDF3FA] px-2.5 py-1 text-[11px] font-semibold text-[#315D9B] transition hover:bg-[#315D9B] hover:text-white"
                 >
-                  + Suggest {spot}
+                  + Suggest {spot.name}
                 </button>
               ))}
             </div>
-
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -3290,23 +3424,82 @@ function MessagesView({
               }}
               className="flex gap-2"
             >
-              <input
-                type="text"
+              <Input
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
-                placeholder="Write a message..."
-                className="flex-1 px-3.5 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:border-[#123D32]"
+                placeholder="Write a message…"
+                aria-label="Message"
               />
-              <button
-                type="submit"
-                className="px-4 py-2 rounded-xl bg-[#123D32] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-              >
-                <Send className="w-3.5 h-3.5" />
-                <span>Send</span>
-              </button>
+              <Button type="submit" className="shrink-0">
+                <Send /> Send
+              </Button>
             </form>
           </div>
         </div>
+      )}
+
+      {/* Details rail (wide screens) */}
+      {activeConv && (
+        <aside className="hidden min-h-0 flex-col gap-5 overflow-y-auto bg-background/40 p-4 xl:flex">
+          <div>
+            <p className="mb-2 text-xs font-medium text-muted-foreground">About this item</p>
+            <div className="overflow-hidden rounded-lg border bg-card">
+              <img src={activeConv.itemImage} alt={activeConv.itemTitle} className="h-28 w-full object-cover" />
+              <div className="space-y-2 p-3">
+                <div>
+                  <p className="text-sm font-semibold leading-snug">{activeConv.itemTitle}</p>
+                  <p className="text-xs text-muted-foreground">Ref {activeConv.itemRef}</p>
+                </div>
+                <Button variant="outline" size="sm" className="w-full" onClick={() => onOpenItem(activeConv.itemRef)}>
+                  View listing
+                </Button>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <div className="mb-2 flex items-center justify-between">
+              <p className="text-xs font-medium text-muted-foreground">Handover checklist</p>
+              <span className="text-xs tabular-nums text-muted-foreground">
+                {checked.filter(Boolean).length}/{CHECKLIST.length}
+              </span>
+            </div>
+            <Progress value={(checked.filter(Boolean).length / CHECKLIST.length) * 100} className="mb-3" aria-label="Handover checklist progress" />
+            <ul className="space-y-2">
+              {CHECKLIST.map((label, idx) => (
+                <li key={label}>
+                  <label className="flex cursor-pointer items-start gap-2.5 text-xs leading-snug">
+                    <Checkbox checked={checked[idx]} onCheckedChange={() => toggleCheck(idx)} className="mt-0.5" />
+                    <span className={cn(checked[idx] && 'text-muted-foreground line-through')}>{label}</span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div>
+            <p className="mb-2 text-xs font-medium text-muted-foreground">Suggest a safe spot</p>
+            <div className="space-y-1.5">
+              {SAFE_SPOTS.map((spot) => (
+                <button
+                  key={spot.name}
+                  onClick={() => onSendMessage(activeConv.id, `Let's meet at ${spot.name} for safe verification.`, spot.name)}
+                  className="flex w-full cursor-pointer items-start gap-2.5 rounded-md border bg-card p-2.5 text-left transition hover:border-[#315D9B]/50 hover:bg-[#EDF3FA]/50"
+                >
+                  <MapPin className="mt-0.5 size-3.5 shrink-0 text-[#315D9B]" />
+                  <span>
+                    <span className="block text-xs font-medium">{spot.name}</span>
+                    <span className="block text-[11px] text-muted-foreground">{spot.note}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <p className="rounded-lg bg-[#EAF3EF] p-3 text-xs leading-relaxed text-[#123D32]">
+            Only hand over an item after the claimant’s details match. Never share OTPs, bank details or your phone number in chat.
+          </p>
+        </aside>
       )}
     </div>
   );
@@ -3315,72 +3508,194 @@ function MessagesView({
 /* ============================================================================
    10. NOTIFICATIONS VIEW
 ============================================================================ */
+type NotifFilter = 'all' | 'unread' | 'matches' | 'claims' | 'messages' | 'listings';
+
+const CLAIM_CATEGORIES: AppNotification['category'][] = ['New Claim', 'Claim Approved', 'Claim Rejected', 'Item Recovered'];
+
+const NOTIF_FILTERS: { id: NotifFilter; label: string; test: (n: AppNotification) => boolean }[] = [
+  { id: 'all', label: 'All', test: () => true },
+  { id: 'unread', label: 'Unread', test: (n) => !n.read },
+  { id: 'matches', label: 'AI matches', test: (n) => n.category === 'Potential Match' },
+  { id: 'claims', label: 'Claims & handovers', test: (n) => CLAIM_CATEGORIES.includes(n.category) },
+  { id: 'messages', label: 'Messages', test: (n) => n.category === 'New Message' },
+  { id: 'listings', label: 'Listings', test: (n) => n.category === 'Listing Update' },
+];
+
 function NotificationsView({
   notifications,
   onMarkAllRead,
   onClickNotification,
+  onNavigate,
 }: {
   notifications: AppNotification[];
   onMarkAllRead: () => void;
   onClickNotification: (n: AppNotification) => void;
+  onNavigate: (tab: NavTab) => void;
 }) {
+  const [filter, setFilter] = useState<NotifFilter>('all');
+  const active = NOTIF_FILTERS.find((f) => f.id === filter) ?? NOTIF_FILTERS[0];
+  const shown = notifications.filter(active.test);
+  const fresh = shown.filter((n) => !n.read);
+  const earlier = shown.filter((n) => n.read);
+  const unreadTotal = notifications.filter((n) => !n.read).length;
+
+  const renderRow = (n: AppNotification) => {
+    const Icon = NOTIF_ICON[n.category];
+    return (
+      <li key={n.id}>
+        <button
+          onClick={() => onClickNotification(n)}
+          className={cn(
+            'flex w-full cursor-pointer items-center gap-4 px-4 py-3.5 text-left transition-colors hover:bg-accent/50 sm:px-5',
+            !n.read && 'bg-[#EDF3FA]/50'
+          )}
+        >
+          <Avatar className="size-11 rounded-md">
+            {n.itemImage ? <AvatarImage src={n.itemImage} alt="" className="rounded-md" /> : null}
+            <AvatarFallback className="rounded-md bg-[#EAF3EF] text-[#123D32]">
+              <Icon className="size-4" />
+            </AvatarFallback>
+          </Avatar>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#315D9B]">
+                <Icon className="size-3" /> {n.category}
+              </span>
+              <span className="shrink-0 text-xs text-muted-foreground">{n.timestamp}</span>
+            </div>
+            <div className="mt-0.5 text-sm font-semibold">{n.title}</div>
+            <p className="line-clamp-2 text-xs text-muted-foreground">{n.description}</p>
+          </div>
+          {!n.read && <span aria-label="Unread" className="size-2.5 shrink-0 rounded-full bg-[#315D9B]" />}
+        </button>
+      </li>
+    );
+  };
+
   return (
-    <div className="max-w-3xl space-y-5">
-      <div className="flex items-center justify-between">
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Notifications</h1>
-          <p className="text-sm text-slate-500">AI match alerts, ownership claims, and handoff updates</p>
+          <h1 className="text-2xl font-semibold tracking-tight">Notifications</h1>
+          <p className="text-sm text-muted-foreground">AI match alerts, ownership claims, and handoff updates</p>
         </div>
         {notifications.length > 0 && (
-          <button
-            onClick={onMarkAllRead}
-            className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-          >
-            Mark All Read
-          </button>
+          <Button variant="outline" onClick={onMarkAllRead} disabled={unreadTotal === 0}>
+            <CheckCircle2 /> Mark all read
+          </Button>
         )}
       </div>
 
-      {notifications.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center">
-          <Bell className="w-8 h-8 text-slate-400 mx-auto mb-2" />
-          <h3 className="text-base font-bold text-slate-900">You're all caught up</h3>
-          <p className="text-sm text-slate-500 mt-1">
-            Alerts for AI matches and ownership claims will appear here automatically.
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-2.5">
-          {notifications.map((n) => (
-            <button
-              key={n.id}
-              onClick={() => onClickNotification(n)}
-              className={`w-full p-4 rounded-2xl border text-left flex items-center gap-3.5 transition cursor-pointer ${
-                n.read
-                  ? 'bg-white border-slate-200/80'
-                  : 'bg-[#EDF3FA]/60 border-[#315D9B]/30 shadow-2xs'
-              }`}
-            >
-              {n.itemImage && (
-                <img
-                  src={n.itemImage}
-                  alt=""
-                  className="w-12 h-12 rounded-xl object-cover border border-slate-200 shrink-0"
-                />
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-2" role="tablist" aria-label="Filter notifications">
+            {NOTIF_FILTERS.map((f) => {
+              const count = notifications.filter(f.test).length;
+              return (
+                <button
+                  key={f.id}
+                  role="tab"
+                  aria-selected={filter === f.id}
+                  onClick={() => setFilter(f.id)}
+                  className={cn(
+                    'cursor-pointer rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors',
+                    filter === f.id
+                      ? 'border-primary bg-primary text-primary-foreground'
+                      : 'bg-card text-muted-foreground hover:text-foreground'
+                  )}
+                >
+                  {f.label} <span className="ml-1 tabular-nums opacity-70">{count}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {notifications.length === 0 ? (
+            <Card className="border-dashed shadow-none">
+              <CardContent className="flex flex-col items-center p-12 text-center">
+                <Bell className="mx-auto mb-2 size-8 text-muted-foreground" />
+                <h3 className="text-base font-semibold">You’re all caught up</h3>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Alerts for AI matches and ownership claims will appear here automatically.
+                </p>
+              </CardContent>
+            </Card>
+          ) : shown.length === 0 ? (
+            <Card className="border-dashed shadow-none">
+              <CardContent className="p-10 text-center text-sm text-muted-foreground">
+                Nothing in “{active.label}” right now.
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="space-y-4">
+              {fresh.length > 0 && (
+                <Card className="overflow-hidden">
+                  <div className="flex items-center justify-between border-b px-5 py-3">
+                    <h2 className="text-sm font-semibold">New</h2>
+                    <span className="text-xs text-muted-foreground">{fresh.length} unread</span>
+                  </div>
+                  <ul className="divide-y">{fresh.map(renderRow)}</ul>
+                </Card>
               )}
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold text-[#315D9B] uppercase">{n.category}</span>
-                  <span className="text-[11px] text-slate-400">{n.timestamp}</span>
-                </div>
-                <div className="text-sm font-bold text-slate-900 mt-0.5">{n.title}</div>
-                <p className="text-xs text-slate-600 mt-0.5">{n.description}</p>
-              </div>
-              {!n.read && <span className="w-2.5 h-2.5 rounded-full bg-[#315D9B] shrink-0" />}
-            </button>
-          ))}
+              {earlier.length > 0 && (
+                <Card className="overflow-hidden">
+                  <div className="border-b px-5 py-3">
+                    <h2 className="text-sm font-semibold">Earlier</h2>
+                  </div>
+                  <ul className="divide-y">{earlier.map(renderRow)}</ul>
+                </Card>
+              )}
+            </div>
+          )}
         </div>
-      )}
+
+        <div className="space-y-4 xl:sticky xl:top-24 xl:self-start">
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base">Inbox summary</CardTitle>
+              <CardDescription>
+                {unreadTotal === 0 ? 'Everything is read.' : `${unreadTotal} of ${notifications.length} still need a look`}
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3.5">
+              {NOTIF_FILTERS.filter((f) => !['all', 'unread'].includes(f.id)).map((f) => {
+                const count = notifications.filter(f.test).length;
+                const pct = notifications.length ? (count / notifications.length) * 100 : 0;
+                return (
+                  <div key={f.id} className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium">{f.label}</span>
+                      <span className="tabular-nums text-muted-foreground">{count}</span>
+                    </div>
+                    <Progress value={pct} aria-label={`${f.label} share of notifications`} />
+                  </div>
+                );
+              })}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base">Jump to</CardTitle>
+              <CardDescription>The places these alerts usually lead</CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-2">
+              <Button variant="outline" className="justify-start" onClick={() => onNavigate('claims')}>
+                <BadgeCheck /> Review claims & handovers
+              </Button>
+              <Button variant="outline" className="justify-start" onClick={() => onNavigate('discover')}>
+                <Sparkles /> See AI matches
+              </Button>
+              <Button variant="outline" className="justify-start" onClick={() => onNavigate('messages')}>
+                <MessageSquare /> Open messages
+              </Button>
+              <Button variant="ghost" className="justify-start text-muted-foreground" onClick={() => onNavigate('profile')}>
+                <Settings2 /> Manage alert preferences
+              </Button>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
     </div>
   );
 }
@@ -3388,6 +3703,48 @@ function NotificationsView({
 /* ============================================================================
    11. PROFILE VIEW
 ============================================================================ */
+interface ProfilePrefs {
+  maskEmail: boolean;
+  firstNameOnly: boolean;
+  allowMessages: boolean;
+  matchAlerts: boolean;
+  claimAlerts: boolean;
+  messageAlerts: boolean;
+  weeklyDigest: boolean;
+}
+
+const DEFAULT_PREFS: ProfilePrefs = {
+  maskEmail: true,
+  firstNameOnly: true,
+  allowMessages: true,
+  matchAlerts: true,
+  claimAlerts: true,
+  messageAlerts: true,
+  weeklyDigest: false,
+};
+
+function PrefRow({
+  title,
+  desc,
+  checked,
+  onChange,
+}: {
+  title: string;
+  desc?: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <div className="flex items-start justify-between gap-4">
+      <div className="min-w-0">
+        <p className="text-sm font-medium leading-tight">{title}</p>
+        {desc && <p className="mt-0.5 text-xs text-muted-foreground">{desc}</p>}
+      </div>
+      <Switch checked={checked} onCheckedChange={onChange} aria-label={title} />
+    </div>
+  );
+}
+
 function ProfileView({
   session,
   items,
@@ -3395,6 +3752,8 @@ function ProfileView({
   onUpdateSession,
   onLogout,
   showToast,
+  onNavigate,
+  onSelectItem,
 }: {
   session: UserSession;
   items: CampusItem[];
@@ -3402,118 +3761,285 @@ function ProfileView({
   onUpdateSession: (s: UserSession) => void;
   onLogout: () => void;
   showToast: (m: string) => void;
+  onNavigate: (tab: NavTab) => void;
+  onSelectItem: (item: CampusItem) => void;
 }) {
+  const prefsKey = `kithfind_prefs_${session.id}_v1`;
   const [name, setName] = useState(session.name);
   const [department, setDepartment] = useState(session.department);
-  const [maskEmail, setMaskEmail] = useState(true);
-  const [instantMatchAlerts, setInstantMatchAlerts] = useState(true);
+  const [role, setRole] = useState<CampusRole>(session.role);
+  const [prefs, setPrefs] = useState<ProfilePrefs>(() => {
+    try {
+      const raw = localStorage.getItem(prefsKey);
+      if (raw) return { ...DEFAULT_PREFS, ...JSON.parse(raw) };
+    } catch {
+      /* ignore */
+    }
+    return DEFAULT_PREFS;
+  });
+  const setPref = (key: keyof ProfilePrefs) => (v: boolean) => setPrefs((p) => ({ ...p, [key]: v }));
+
+  const myItems = items.filter((i) => i.isMine);
+  const recovered = myItems.filter((i) => i.status === 'Recovered').length;
+  const openClaims = claims.filter((c) => c.status === 'Pending Review' || c.status === 'Under Verification').length;
+  const savedCount = items.filter((i) => i.isSaved).length;
+  const dirty = name !== session.name || department !== session.department || role !== session.role;
+
+  const stats = [
+    { label: 'My reports', value: myItems.length, hint: `${myItems.filter((i) => i.type === 'lost').length} lost · ${myItems.filter((i) => i.type === 'found').length} found`, icon: FileText, tab: 'activity' as NavTab },
+    { label: 'Open claims', value: openClaims, hint: `${claims.length} total`, icon: ShieldCheck, tab: 'claims' as NavTab },
+    { label: 'Recovered', value: recovered, hint: 'Items returned to owners', icon: PackageCheck, tab: 'activity' as NavTab },
+    { label: 'Saved items', value: savedCount, hint: 'Bookmarked listings', icon: BadgeCheck, tab: 'discover' as NavTab },
+  ];
+
+  const save = () => {
+    onUpdateSession({ ...session, name: name.trim() || session.name, department: department.trim() || session.department, role, avatar: getInitials(name.trim() || session.name) });
+    try {
+      localStorage.setItem(prefsKey, JSON.stringify(prefs));
+    } catch {
+      /* ignore */
+    }
+    showToast('Profile and preferences saved');
+  };
 
   return (
-    <div className="max-w-3xl space-y-6">
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-4">
-          <div className="w-16 h-16 rounded-2xl bg-[#123D32] text-white text-xl font-bold flex items-center justify-center">
-            {session.avatar}
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-xl font-bold text-slate-900">{session.name}</h1>
-              <span className="px-2.5 py-0.5 rounded-full bg-[#EAF3EF] text-[#123D32] text-[11px] font-bold">
-                {session.role}
-              </span>
+    <div className="space-y-6">
+      {/* Identity banner */}
+      <Card className="overflow-hidden">
+        <div className="h-20 bg-gradient-to-r from-[#123D32] via-[#1C5948] to-[#315D9B]" />
+        <CardContent className="flex flex-col gap-4 px-6 pb-6 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+            <Avatar className="-mt-10 size-20 shrink-0 rounded-xl border-4 border-card shadow-sm">
+              <AvatarFallback className="rounded-lg bg-primary text-2xl font-semibold text-primary-foreground">
+                {session.avatar}
+              </AvatarFallback>
+            </Avatar>
+            <div className="pt-1 sm:pt-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-xl font-semibold tracking-tight">{session.name}</h1>
+                <Badge className="border-transparent bg-[#EAF3EF] text-[#123D32]">{session.role}</Badge>
+                <Badge variant="outline" className={session.isTestAccount ? 'text-[#315D9B]' : 'text-[#123D32]'}>
+                  {session.isTestAccount ? 'QA sandbox' : 'Live workspace'}
+                </Badge>
+              </div>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {session.department} · Campus ID {session.campusId}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {session.email} · Member since {session.joinedDate}
+              </p>
             </div>
-            <p className="text-xs text-slate-500 mt-0.5">
-              {session.email} • ID: {session.campusId}
-            </p>
-            <p className="text-xs text-slate-500">{session.department}</p>
           </div>
-        </div>
+          <div className="flex gap-2 sm:pt-3">
+            <Button variant="outline" onClick={() => onNavigate('activity')}>
+              <FileText /> My reports
+            </Button>
+            <Button variant="outline" className="hover:bg-red-50 hover:text-red-600" onClick={onLogout}>
+              <LogOut /> Sign out
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
 
-        <button
-          onClick={onLogout}
-          className="px-4 py-2 rounded-xl border border-slate-200 hover:bg-red-50 hover:text-red-600 text-xs font-semibold flex items-center gap-2 self-start cursor-pointer"
-        >
-          <LogOut className="w-3.5 h-3.5" />
-          <span>Sign Out</span>
-        </button>
+      {/* Stats */}
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {stats.map((s) => (
+          <button
+            key={s.label}
+            type="button"
+            onClick={() => onNavigate(s.tab)}
+            className="cursor-pointer rounded-lg text-left outline-none transition focus-visible:ring-[3px] focus-visible:ring-ring/30"
+          >
+            <Card className="h-full transition hover:border-foreground/25">
+              <CardHeader className="flex flex-row items-center justify-between pb-2">
+                <CardTitle className="text-sm font-medium">{s.label}</CardTitle>
+                <s.icon aria-hidden className="size-5 text-muted-foreground" />
+              </CardHeader>
+              <CardContent>
+                <p className="text-2xl font-semibold tabular-nums">{s.value}</p>
+                <p className="text-xs text-muted-foreground">{s.hint}</p>
+              </CardContent>
+            </Card>
+          </button>
+        ))}
       </div>
 
-      <div className="grid grid-cols-3 gap-3">
-        <div className="bg-white rounded-2xl border border-slate-200 p-4">
-          <span className="text-xs text-slate-500">My Reports</span>
-          <div className="text-2xl font-bold text-[#123D32] mt-1">
-            {items.filter((i) => i.isMine).length}
-          </div>
-        </div>
-        <div className="bg-white rounded-2xl border border-slate-200 p-4">
-          <span className="text-xs text-slate-500">Claims</span>
-          <div className="text-2xl font-bold text-[#315D9B] mt-1">{claims.length}</div>
-        </div>
-        <div className="bg-white rounded-2xl border border-slate-200 p-4">
-          <span className="text-xs text-slate-500">Workspace</span>
-          <div className="text-sm font-bold text-slate-900 mt-2">
-            {session.isTestAccount ? 'QA Sandbox' : 'Live Production'}
-          </div>
-        </div>
-      </div>
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        {/* Left column */}
+        <div className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg">Account details</CardTitle>
+              <CardDescription>How you appear to other students, faculty and staff</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-5">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <label htmlFor="pf-name" className="text-xs font-medium uppercase text-muted-foreground">Display name</label>
+                  <Input id="pf-name" value={name} onChange={(e) => setName(e.target.value)} />
+                </div>
+                <div className="space-y-1.5">
+                  <label htmlFor="pf-dept" className="text-xs font-medium uppercase text-muted-foreground">Department</label>
+                  <Input id="pf-dept" value={department} onChange={(e) => setDepartment(e.target.value)} />
+                </div>
+                <div className="space-y-1.5">
+                  <label htmlFor="pf-email" className="text-xs font-medium uppercase text-muted-foreground">University email</label>
+                  <Input id="pf-email" value={session.email} readOnly className="bg-muted/50 text-muted-foreground" />
+                </div>
+                <div className="space-y-1.5">
+                  <label htmlFor="pf-id" className="text-xs font-medium uppercase text-muted-foreground">Campus ID</label>
+                  <Input id="pf-id" value={session.campusId} readOnly className="bg-muted/50 text-muted-foreground" />
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <span className="text-xs font-medium uppercase text-muted-foreground">I am a</span>
+                <div role="radiogroup" aria-label="University role" className="grid max-w-md grid-cols-3 gap-2">
+                  {(['Student', 'Faculty', 'Staff'] as CampusRole[]).map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      role="radio"
+                      aria-checked={role === r}
+                      onClick={() => setRole(r)}
+                      className={cn(
+                        'h-10 cursor-pointer rounded-md border text-sm font-medium transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/25',
+                        role === r
+                          ? 'border-primary bg-primary text-primary-foreground'
+                          : 'border-input bg-background text-muted-foreground hover:text-foreground'
+                      )}
+                    >
+                      {r}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-center gap-3">
+                <Button onClick={save}>Save changes</Button>
+                {dirty && <span className="text-xs text-muted-foreground">You have unsaved changes</span>}
+              </div>
+            </CardContent>
+          </Card>
 
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
-        <h2 className="text-base font-bold text-slate-900">Account & Privacy Preferences</h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Display Name</label>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-200"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Department</label>
-            <input
-              type="text"
-              value={department}
-              onChange={(e) => setDepartment(e.target.value)}
-              className="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-200"
-            />
-          </div>
+          <Card>
+            <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
+              <div className="space-y-1.5">
+                <CardTitle className="text-lg">My recent reports</CardTitle>
+                <CardDescription>The last items you logged on campus</CardDescription>
+              </div>
+              <Button variant="ghost" size="sm" onClick={() => onNavigate('activity')}>
+                View all
+              </Button>
+            </CardHeader>
+            <CardContent>
+              {myItems.length === 0 ? (
+                <div className="rounded-lg border border-dashed p-8 text-center">
+                  <FileText className="mx-auto mb-2 size-6 text-muted-foreground" />
+                  <p className="text-sm font-medium">No reports yet</p>
+                  <p className="mx-auto mt-1 max-w-xs text-xs text-muted-foreground">
+                    Items you report as lost or found will be listed here.
+                  </p>
+                  <Button className="mt-4" size="sm" onClick={() => onNavigate('report')}>
+                    <PlusCircle /> Report an item
+                  </Button>
+                </div>
+              ) : (
+                <ul className="divide-y">
+                  {myItems.slice(0, 4).map((it) => (
+                    <li key={it.id}>
+                      <button
+                        onClick={() => onSelectItem(it)}
+                        className="flex w-full cursor-pointer items-center gap-3 py-3 text-left transition-colors hover:bg-accent/40"
+                      >
+                        <Avatar className="size-11 rounded-md">
+                          <AvatarImage src={it.imageUrl} alt={it.title} className="rounded-md" />
+                          <AvatarFallback className="rounded-md text-xs">{it.category.slice(0, 2)}</AvatarFallback>
+                        </Avatar>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-medium">{it.title}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {it.location} · {it.date} · {it.refCode}
+                          </p>
+                        </div>
+                        <Badge
+                          className={
+                            it.type === 'lost'
+                              ? 'border-transparent bg-[#EAF3EF] text-[#123D32]'
+                              : 'border-transparent bg-[#EDF3FA] text-[#315D9B]'
+                          }
+                        >
+                          {it.type === 'lost' ? 'Lost' : 'Found'}
+                        </Badge>
+                        <Badge variant="outline">{it.status}</Badge>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
         </div>
 
-        <div className="space-y-3 pt-2">
-          <label className="flex items-center justify-between p-3 rounded-xl bg-[#F7F9F8] cursor-pointer">
-            <span className="text-xs font-semibold text-slate-800">
-              Mask personal email until ownership claim is approved
-            </span>
-            <input
-              type="checkbox"
-              checked={maskEmail}
-              onChange={(e) => setMaskEmail(e.target.checked)}
-              className="accent-[#123D32]"
-            />
-          </label>
-          <label className="flex items-center justify-between p-3 rounded-xl bg-[#F7F9F8] cursor-pointer">
-            <span className="text-xs font-semibold text-slate-800">
-              Instant AI Smart-Match push alerts
-            </span>
-            <input
-              type="checkbox"
-              checked={instantMatchAlerts}
-              onChange={(e) => setInstantMatchAlerts(e.target.checked)}
-              className="accent-[#123D32]"
-            />
-          </label>
-        </div>
+        {/* Right column */}
+        <div className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg">Privacy & safety</CardTitle>
+              <CardDescription>Control what others can see</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-5">
+              <PrefRow
+                title="Mask personal email"
+                desc="Hidden until an ownership claim is approved"
+                checked={prefs.maskEmail}
+                onChange={setPref('maskEmail')}
+              />
+              <PrefRow
+                title="Show first name only"
+                desc="On public lost and found listings"
+                checked={prefs.firstNameOnly}
+                onChange={setPref('firstNameOnly')}
+              />
+              <PrefRow
+                title="Allow in-app messages"
+                desc="Finders and claimants can contact you privately"
+                checked={prefs.allowMessages}
+                onChange={setPref('allowMessages')}
+              />
+            </CardContent>
+          </Card>
 
-        <button
-          onClick={() => {
-            onUpdateSession({ ...session, name, department });
-            showToast('Profile preferences saved');
-          }}
-          className="px-5 py-2.5 rounded-xl bg-[#123D32] text-white text-xs font-semibold cursor-pointer"
-        >
-          Save Changes
-        </button>
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg">Notification preferences</CardTitle>
+              <CardDescription>Choose what reaches your inbox</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-5">
+              <PrefRow title="Instant AI smart-match alerts" checked={prefs.matchAlerts} onChange={setPref('matchAlerts')} />
+              <PrefRow title="Claim and handover updates" checked={prefs.claimAlerts} onChange={setPref('claimAlerts')} />
+              <PrefRow title="New message alerts" checked={prefs.messageAlerts} onChange={setPref('messageAlerts')} />
+              <PrefRow title="Weekly campus digest" desc="A Monday summary of new listings" checked={prefs.weeklyDigest} onChange={setPref('weeklyDigest')} />
+              <Button variant="outline" className="w-full" onClick={save}>
+                Save preferences
+              </Button>
+            </CardContent>
+          </Card>
+
+          <Card className="bg-[#EAF3EF]/60">
+            <CardHeader className="pb-3">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <ShieldCheck className="size-4 text-[#123D32]" /> Safe handover tips
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <ul className="space-y-2 text-xs leading-relaxed text-slate-700">
+                <li>Meet at a staffed campus desk, such as the library or Gate 1 security office.</li>
+                <li>Bring your campus ID and QR Handover Pass.</li>
+                <li>Keep your phone number and personal email out of chats.</li>
+                <li>Report any pressure to hand over items early.</li>
+              </ul>
+            </CardContent>
+          </Card>
+        </div>
       </div>
     </div>
   );
