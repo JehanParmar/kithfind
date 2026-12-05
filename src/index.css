@@ -1,4 +1,55 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+
+/* ---- shadcn design tokens, mapped to the KithFind palette ---- */
+:root {
+  --radius: 0.5rem;
+  --background: #f7f9f8;
+  --foreground: #0f172a;
+  --card: #ffffff;
+  --card-foreground: #0f172a;
+  --popover: #ffffff;
+  --popover-foreground: #0f172a;
+  --primary: #123d32;
+  --primary-foreground: #ffffff;
+  --secondary: #edf3fa;
+  --secondary-foreground: #315d9b;
+  --muted: #eef2f0;
+  --muted-foreground: #5b6b66;
+  --accent: #e6efeb;
+  --accent-foreground: #123d32;
+  --destructive: #c62828;
+  --destructive-foreground: #ffffff;
+  --border: #cdd8d3;
+  --input: #cdd8d3;
+  --ring: #123d32;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+}
+
+@theme {
+  --font-serif: 'Fraunces', Georgia, 'Times New Roman', serif;
+}
 
 @layer base {
   body {

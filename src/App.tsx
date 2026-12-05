@@ -71,6 +71,7 @@ import {
   SEED_CONVERSATIONS,
   SEED_NOTIFICATIONS,
 } from './mockData';
+import Auth01, { type AuthSubmitPayload, type CampusRole } from '@/components/ui/auth-01';
 
 // Custom Geometric Brand Emblem for KithFind
 const KithFindLogo: React.FC<{ size?: number; light?: boolean }> = ({ size = 34, light = false }) => (
@@ -135,42 +136,67 @@ const STORAGE_SESSION_KEY = 'kithfind_session_v1';
 export default function App() {
   const [session, setSession] = useState<UserSession | null>(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_SESSION_KEY);
+      const saved =
+        localStorage.getItem(STORAGE_SESSION_KEY) ?? sessionStorage.getItem(STORAGE_SESSION_KEY);
       return saved ? JSON.parse(saved) : null;
     } catch {
       return null;
     }
   });
 
-  const handleLogin = (newSession: UserSession) => {
+  // `remember` omitted -> keep the session in whichever store it already lives in.
+  const handleLogin = (newSession: UserSession, remember?: boolean) => {
     setSession(newSession);
-    localStorage.setItem(STORAGE_SESSION_KEY, JSON.stringify(newSession));
+    try {
+      const sessionOnly =
+        remember === false ||
+        (remember === undefined &&
+          sessionStorage.getItem(STORAGE_SESSION_KEY) !== null &&
+          localStorage.getItem(STORAGE_SESSION_KEY) === null);
+      const payload = JSON.stringify(newSession);
+      if (sessionOnly) {
+        localStorage.removeItem(STORAGE_SESSION_KEY);
+        sessionStorage.setItem(STORAGE_SESSION_KEY, payload);
+      } else {
+        sessionStorage.removeItem(STORAGE_SESSION_KEY);
+        localStorage.setItem(STORAGE_SESSION_KEY, payload);
+      }
+    } catch {
+      /* storage unavailable: session lives in memory only */
+    }
   };
 
   const handleLogout = () => {
     setSession(null);
-    localStorage.removeItem(STORAGE_SESSION_KEY);
+    try {
+      localStorage.removeItem(STORAGE_SESSION_KEY);
+      sessionStorage.removeItem(STORAGE_SESSION_KEY);
+    } catch {
+      /* ignore */
+    }
   };
 
   if (!session) {
     return <AuthGateScreen onAuthenticated={handleLogin} />;
   }
 
-  return <KithFindWorkspace session={session} onLogout={handleLogout} onUpdateSession={handleLogin} />;
+  return (
+    <KithFindWorkspace
+      session={session}
+      onLogout={handleLogout}
+      onUpdateSession={(s) => handleLogin(s)}
+    />
+  );
 }
 
 /* ============================================================================
    1. LOGIN & REGISTRATION GATE
 ============================================================================ */
-function AuthGateScreen({ onAuthenticated }: { onAuthenticated: (s: UserSession) => void }) {
-  const [mode, setMode] = useState<'login' | 'register'>('login');
-  const [identifier, setIdentifier] = useState('');
-  const [password, setPassword] = useState('');
-  const [fullName, setFullName] = useState('');
-  const [department, setDepartment] = useState('Computer Science & Eng.');
-  const [role, setRole] = useState<'Student' | 'Faculty' | 'Staff'>('Student');
-  const [error, setError] = useState('');
-
+function AuthGateScreen({
+  onAuthenticated,
+}: {
+  onAuthenticated: (s: UserSession, remember?: boolean) => void;
+}) {
   const launchTestAccount = () => {
     onAuthenticated({
       id: 'user-test-01',
@@ -185,11 +211,17 @@ function AuthGateScreen({ onAuthenticated }: { onAuthenticated: (s: UserSession)
     });
   };
 
-  const launchFreshRealUser = (customName?: string, customEmail?: string, customRole?: 'Student' | 'Faculty' | 'Staff', customDept?: string) => {
-    const cleanEmail = (customEmail || identifier || 'student@university.edu').trim();
+  const launchFreshRealUser = (opts: {
+    name?: string;
+    identifier?: string;
+    role?: CampusRole;
+    department?: string;
+    remember?: boolean;
+  }) => {
+    const cleanId = (opts.identifier || 'student.new@university.edu').trim();
     const isTestId =
-      cleanEmail.toUpperCase() === 'KITH-TEST-01' ||
-      cleanEmail.toLowerCase() === 'demo.tester@university.edu';
+      cleanId.toUpperCase() === 'KITH-TEST-01' ||
+      cleanId.toLowerCase() === 'demo.tester@university.edu';
 
     if (isTestId) {
       launchTestAccount();
@@ -197,255 +229,57 @@ function AuthGateScreen({ onAuthenticated }: { onAuthenticated: (s: UserSession)
     }
 
     const derivedName =
-      customName?.trim() ||
-      cleanEmail
+      opts.name?.trim() ||
+      cleanId
         .split('@')[0]
         .replace(/[._-]/g, ' ')
-        .replace(/\w/g, (l) => l.toUpperCase()) ||
+        .replace(/\b\w/g, (l) => l.toUpperCase()) ||
       'Campus Member';
 
     const initials = derivedName
       .split(' ')
+      .filter(Boolean)
       .map((p) => p[0])
       .join('')
       .slice(0, 2)
       .toUpperCase();
 
-    onAuthenticated({
-      id: `user-real-${Date.now()}`,
-      name: derivedName,
-      email: cleanEmail.includes('@') ? cleanEmail : `${cleanEmail.toLowerCase()}@university.edu`,
-      role: customRole || role,
-      department: customDept || department,
-      campusId: cleanEmail.includes('@') ? `KF-${Math.floor(10000 + Math.random() * 90000)}` : cleanEmail.toUpperCase(),
-      isTestAccount: false,
-      avatar: initials || 'CM',
-      joinedDate: new Date().toISOString().slice(0, 10),
+    const isEmail = cleanId.includes('@');
+
+    onAuthenticated(
+      {
+        id: `user-real-${Date.now()}`,
+        name: derivedName,
+        email: isEmail ? cleanId : `${cleanId.toLowerCase()}@university.edu`,
+        role: opts.role || 'Student',
+        department: opts.department || 'Computer Science & Eng.',
+        campusId: isEmail ? `KF-${Math.floor(10000 + Math.random() * 90000)}` : cleanId.toUpperCase(),
+        isTestAccount: false,
+        avatar: initials || 'CM',
+        joinedDate: new Date().toISOString().slice(0, 10),
+      },
+      opts.remember,
+    );
+  };
+
+  const handleSubmit = (p: AuthSubmitPayload) => {
+    launchFreshRealUser({
+      name: p.mode === 'register' ? p.fullName : undefined,
+      identifier: p.identifier,
+      role: p.mode === 'register' ? p.role : undefined,
+      department: p.mode === 'register' ? p.department : undefined,
+      remember: p.mode === 'login' ? p.remember : true,
     });
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
-    if (!identifier.trim()) {
-      setError('Please enter your University Email or Campus ID.');
-      return;
-    }
-    if (mode === 'register' && !fullName.trim()) {
-      setError('Please enter your full name.');
-      return;
-    }
-    launchFreshRealUser(fullName, identifier, role, department);
-  };
-
   return (
-    <div className="min-h-screen bg-[#F7F9F8] flex flex-col lg:flex-row">
-      {/* Left Brand Showcase */}
-      <div className="lg:w-[46%] bg-[#123D32] text-white p-8 sm:p-12 lg:p-16 flex flex-col justify-between relative overflow-hidden">
-        <div className="absolute -right-24 -bottom-24 w-96 h-96 rounded-full bg-[#1C5948]/50 blur-2xl pointer-events-none" />
-        <div className="absolute top-20 right-12 w-48 h-48 rounded-full bg-[#315D9B]/25 blur-2xl pointer-events-none" />
-
-        <div className="relative z-10 flex items-center gap-3">
-          <KithFindLogo size={40} light />
-          <div>
-            <span className="text-xl font-bold tracking-tight block leading-none">KithFind</span>
-            <span className="text-xs text-emerald-200/80 font-medium">Campus Recovery Network</span>
-          </div>
-        </div>
-
-        <div className="relative z-10 my-12 lg:my-0 max-w-md">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-xs font-medium text-emerald-100 mb-6">
-            <Sparkles className="w-3.5 h-3.5 text-[#477DBB]" />
-            <span>AI-Assisted Visual Matching & QR Handover</span>
-          </div>
-          <h1 className="text-3xl sm:text-4xl font-bold tracking-tight leading-tight mb-4">
-            Reuniting campus belongings with their people.
-          </h1>
-          <p className="text-emerald-100/80 text-sm sm:text-base leading-relaxed mb-8">
-            Report misplaced gear in seconds, verify ownership privately without exposing personal contact details, and complete safe on-campus handoffs.
-          </p>
-
-          <div className="grid grid-cols-3 gap-3 pt-6 border-t border-white/15">
-            <div>
-              <div className="text-xl font-bold text-white">3-Step</div>
-              <div className="text-xs text-emerald-200/75 mt-0.5">Guided Reporting</div>
-            </div>
-            <div>
-              <div className="text-xl font-bold text-white">QR Pass</div>
-              <div className="text-xs text-emerald-200/75 mt-0.5">Verified Pickup</div>
-            </div>
-            <div>
-              <div className="text-xl font-bold text-white">Private</div>
-              <div className="text-xs text-emerald-200/75 mt-0.5">In-App Messaging</div>
-            </div>
-          </div>
-        </div>
-
-        <div className="relative z-10 text-xs text-emerald-200/70">
-          University Student, Faculty & Staff Portal • PWA Ready
-        </div>
-      </div>
-
-      {/* Right Authentication Form */}
-      <div className="flex-1 flex items-center justify-center p-6 sm:p-12">
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="w-full max-w-md bg-white rounded-2xl border border-slate-200/90 shadow-sm p-7 sm:p-9"
-        >
-          <div className="flex items-center justify-between mb-6">
-            <div>
-              <h2 className="text-2xl font-bold text-slate-900">
-                {mode === 'login' ? 'Sign in to KithFind' : 'Create Campus Account'}
-              </h2>
-              <p className="text-sm text-slate-500 mt-1">
-                {mode === 'login'
-                  ? 'Access your live campus recovery workspace'
-                  : 'Start fresh with a clean personal portal'}
-              </p>
-            </div>
-          </div>
-
-          {/* Quick Environment Launchers */}
-          <div className="mb-6 p-3.5 rounded-xl bg-[#EDF3FA] border border-[#315D9B]/20">
-            <div className="flex items-center justify-between gap-2 mb-2">
-              <span className="text-xs font-semibold text-[#315D9B] uppercase tracking-wider flex items-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5" /> Quick Workspace Access
-              </span>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={launchTestAccount}
-                className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#315D9B] hover:bg-[#264b80] text-white text-xs font-semibold transition cursor-pointer"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                Test ID: KITH-TEST-01
-              </button>
-              <button
-                type="button"
-                onClick={() => launchFreshRealUser('Campus Student', 'student.new@university.edu')}
-                className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-white hover:bg-slate-50 text-[#123D32] border border-slate-200 text-xs font-semibold transition cursor-pointer"
-              >
-                <User className="w-3.5 h-3.5" />
-                Fresh Account (0 Items)
-              </button>
-            </div>
-            <p className="text-[11px] text-slate-600 mt-2 leading-relaxed">
-              Use <strong className="font-semibold text-[#315D9B]">KITH-TEST-01</strong> to explore all 32 pre-loaded items, AI matches & claims, or sign in normally for a clean slate.
-            </p>
-          </div>
-
-          {/* Mode Toggle */}
-          <div className="grid grid-cols-2 p-1 bg-slate-100 rounded-xl mb-5">
-            <button
-              type="button"
-              onClick={() => setMode('login')}
-              className={`py-2 text-xs font-semibold rounded-lg transition cursor-pointer ${
-                mode === 'login' ? 'bg-white text-[#123D32] shadow-xs' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Sign In
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('register')}
-              className={`py-2 text-xs font-semibold rounded-lg transition cursor-pointer ${
-                mode === 'register' ? 'bg-white text-[#123D32] shadow-xs' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Register
-            </button>
-          </div>
-
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {mode === 'register' && (
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Full Name</label>
-                <div className="relative">
-                  <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    placeholder="e.g. Rohan Sharma"
-                    className="w-full pl-10 pr-3.5 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:border-[#123D32] focus:ring-2 focus:ring-[#123D32]/10"
-                  />
-                </div>
-              </div>
-            )}
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                University Email or Campus ID
-              </label>
-              <div className="relative">
-                <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={identifier}
-                  onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="name@university.edu or KITH-TEST-01"
-                  className="w-full pl-10 pr-3.5 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:border-[#123D32] focus:ring-2 focus:ring-[#123D32]/10"
-                />
-              </div>
-            </div>
-
-            {mode === 'register' && (
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">University Role</label>
-                  <select
-                    value={role}
-                    onChange={(e) => setRole(e.target.value as 'Student' | 'Faculty' | 'Staff')}
-                    className="w-full px-3 py-2.5 text-sm rounded-xl border border-slate-200 bg-white focus:outline-none focus:border-[#123D32]"
-                  >
-                    <option value="Student">Student</option>
-                    <option value="Faculty">Faculty</option>
-                    <option value="Staff">Staff</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">Department</label>
-                  <input
-                    type="text"
-                    value={department}
-                    onChange={(e) => setDepartment(e.target.value)}
-                    className="w-full px-3 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:border-[#123D32]"
-                  />
-                </div>
-              </div>
-            )}
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Password</label>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full pl-10 pr-3.5 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:border-[#123D32] focus:ring-2 focus:ring-[#123D32]/10"
-                />
-              </div>
-            </div>
-
-            {error && (
-              <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</p>
-            )}
-
-            <button
-              type="submit"
-              className="w-full py-2.5 px-4 rounded-xl bg-[#123D32] hover:bg-[#1C5948] text-white font-semibold text-sm transition flex items-center justify-center gap-2 shadow-xs cursor-pointer"
-            >
-              <span>{mode === 'login' ? 'Enter KithFind Portal' : 'Create Clean Workspace'}</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          </form>
-        </motion.div>
-      </div>
-    </div>
+    <Auth01
+      onSubmit={handleSubmit}
+      onTestAccount={launchTestAccount}
+      onFreshAccount={() =>
+        launchFreshRealUser({ name: 'Campus Student', identifier: 'student.new@university.edu' })
+      }
+    />
   );
 }
 
